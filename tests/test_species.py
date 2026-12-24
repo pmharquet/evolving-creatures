@@ -19,7 +19,7 @@ def ecosystem(tmp_path, monkeypatch):
 
 def grown(reserves: int):
     """The ancestor plus reserves: each one moves it half a point away."""
-    extra = tuple(Reserve(f"r{i}", Attachment("s1", 0.5)) for i in range(reserves))
+    extra = tuple(Reserve(f"r{i}", Attachment("s1", 0.5, None)) for i in range(reserves))
     return replace(ANCESTOR, organs=(*ANCESTOR.organs, *extra))
 
 

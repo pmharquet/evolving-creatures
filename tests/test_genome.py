@@ -33,14 +33,15 @@ def test_ancestor_is_two_half_kilo_segments_with_one_muscle_and_one_spring():
 
 
 def test_json_round_trip():
-    on = Attachment("s1", 0.5, 90)
-    organs = (Muscle("m", Attachment("s0", 0.5), on, 50.0), Brain("b", on), Reserve("r", on))
+    on, inside = Attachment("s1", 0.5, 90), Attachment("s1", 0.5, None)
+    muscle = Muscle("m", Attachment("s0", 0.5), on, 50.0)
+    organs = (muscle, Brain("b", inside), Reserve("r", inside))
     genome = chain(3, organs=organs, parent="old", generation=4, heading=20.0)
     assert Genome.from_json(genome.to_json()) == genome
 
 
 def test_organs_change_energy_power_and_mass():
-    on = Attachment("s0", 0.5)
+    on = Attachment("s0", 0.5, None)
     bare, full = chain(2), chain(2, organs=(Brain("b", on), Reserve("r", on)))
     assert (bare.energy, full.energy) == (500, 1000)
     assert full.power - bare.power == pytest.approx(0.5)
@@ -55,10 +56,12 @@ def test_organs_change_energy_power_and_mass():
          "wrong number"),
         (dict(segments=(Segment("s0", 2.0, 0.3),)), "too heavy"),
         (dict(segments=chain(2).segments[::-1]), "root"),
-        (dict(organs=(Brain("s0", Attachment("s0", 0)),)), "share an id"),
-        (dict(organs=(Brain("b", Attachment("gone", 0)),)), "attached to nothing"),
+        (dict(organs=(Brain("s0", Attachment("s0", 0, None)),)), "share an id"),
+        (dict(organs=(Brain("b", Attachment("gone", 0, None)),)), "attached to nothing"),
         (dict(organs=(Muscle("m", Attachment("s0", 0), Attachment("s0", 1), 9),)), "no joint"),
-        (dict(organs=tuple(Brain(f"b{i}", Attachment("s0", 0)) for i in range(9))), "brains"),
+        (dict(organs=(Brain("b", Attachment("s0", 0.5, 90)),)), "must be inside"),
+        (dict(organs=(Muscle("m", Attachment("s0", 0, None), Attachment("s1", 1), 9),)), "skin"),
+        (dict(organs=tuple(Brain(f"b{i}", Attachment("s0", 0, None)) for i in range(9))), "brains"),
     ],
 )  # fmt: skip
 def test_invalid_bodies_are_rejected(change, message):

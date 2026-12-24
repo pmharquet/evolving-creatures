@@ -6,6 +6,7 @@ import mujoco
 import numpy as np
 
 from .genome import Attachment, Genome, InvalidGenome, Muscle, Segment
+from .housing import check_room
 
 # Rolling resistance (condim 6 and the last two frictions) matters: without it, a straight
 # body pushed once rolls like a log for the whole 60 s, for free.
@@ -24,21 +25,24 @@ def build_model(genome: Genome, ground: str = GROUND, step: float = PHYSICS_STEP
     extras: dict[str, list[str]] = {s.id: [] for s in genome.segments}
     tendons, actuators = [], []
 
-    def add_mass(name: str, on: Attachment, mass: float) -> None:
+    def add_mass(name: str, on: Attachment, mass: float, share: float = 0.0) -> None:
         # Organs weigh on the body but never touch anything.
-        position = _vec(surface_point(by_id[on.segment], on))
+        segment = by_id[on.segment]
+        shape = f'type="sphere" size="0.02" pos="{_vec(locate(segment, on))}"'
+        if share:  # it fills a slice of its segment
+            ends = [segment.length * (on.at + side * share / 2) for side in (-1, 1)]
+            shape = f'type="cylinder" size="{segment.radius}" fromto="{ends[0]} 0 0 {ends[1]} 0 0"'
         extras[on.segment].append(
-            f'<geom name="{name}" type="sphere" size="0.02" mass="{mass}" pos="{position}" '
-            'contype="0" conaffinity="0" group="1"/>'
+            f'<geom name="{name}" {shape} mass="{mass}" contype="0" conaffinity="0" group="1"/>'
         )
 
     for organ in genome.organs:
         if not isinstance(organ, Muscle):
-            add_mass(organ.id, organ.on, organ.mass)
+            add_mass(organ.id, organ.on, organ.mass, by_id[organ.on.segment].share(organ))
             continue
         for name, end in ((f"{organ.id}:start", organ.start), (f"{organ.id}:end", organ.end)):
             add_mass(name, end, organ.mass / 2)
-            position = _vec(surface_point(by_id[end.segment], end))
+            position = _vec(locate(by_id[end.segment], end))
             extras[end.segment].append(f'<site name="{name}" pos="{position}"/>')
         tendons.append(
             f'<spatial name="{organ.id}" width="0.008">'
@@ -108,11 +112,12 @@ def _shared_joint(segment: Segment, siblings: list[Segment], by_id: dict[str, Se
 
 
 def check_body(genome: Genome) -> None:
-    """Refuse bodies whose segments pass through each other.
+    """Refuse bodies whose segments pass through each other, or are too small for their organs.
 
     The simulator lets a child overlap its parent, since they always touch at their joint, so
     a limb that folds back into its parent has to be caught here.
     """
+    check_room(genome)
     by_id = {s.id: s for s in genome.segments}
     for segment in genome.segments[1:]:
         parent, joint = by_id[segment.parent], segment.joint
@@ -170,8 +175,10 @@ def rest_frames(genome: Genome) -> dict[str, tuple[np.ndarray, np.ndarray]]:
     return frames
 
 
-def surface_point(segment: Segment, point: Attachment) -> tuple[float, float, float]:
+def locate(segment: Segment, point: Attachment) -> tuple[float, float, float]:
     """Position of an attachment in its segment's frame."""
+    if point.side is None:
+        return segment.length * point.at, 0.0, 0.0
     angle = math.radians(point.side)
     return (
         segment.length * point.at,

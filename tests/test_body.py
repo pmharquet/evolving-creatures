@@ -14,7 +14,7 @@ def bent(**joint) -> Genome:
         (Segment("a", 0.4, 0.05), Segment("b", 0.3, 0.04, "a", Joint(**joint))),
         (
             Muscle("m", Attachment("a", 0.6, 90), Attachment("b", 0.4, 90), 100.0),
-            Reserve("r", Attachment("a", 0.5)),
+            Reserve("r", Attachment("a", 0.5, None)),
         ),
     )
 

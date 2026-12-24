@@ -10,8 +10,9 @@ from dataclasses import replace
 
 import numpy as np
 
-from .body import check_body
+from .body import check_body, rest_frames
 from .genome import (
+    DENSITY,
     Attachment,
     Brain,
     Genome,
@@ -22,11 +23,14 @@ from .genome import (
     Reserve,
     Segment,
 )
-from .symmetry import Symmetry, center, echo
+from .housing import SPARE, settle
+from .symmetry import Symmetry, center, echo, middle_joints
 
 COUNTS = (0.6, 0.3, 0.1)  # chances of 1, 2 and 3 mutations
 ATTEMPTS = 100
 SYMMETRY = 0.9  # share of mutations repeated on the other side, while the body is symmetric
+OWN_BODY = 0.5  # share of new organs that come with a segment of their own
+MOVE_OUT = 0.3  # share of changed organs that move to another segment
 LENGTHS = (0.1, 1.2)
 RADII = (0.02, 0.12)
 SPRINGS = (0.5, 40.0)
@@ -68,8 +72,10 @@ class Mutator:
     # Each mutation takes a genome and returns a changed one, or raises InvalidGenome.
 
     def tune(self, genome: Genome) -> Genome:
-        segment, muscle, joint, heading = (0.35, 0.3, 0.3, 0.05)
-        choice = self.rng.choice(4, p=(segment, muscle, joint, heading))
+        organs = [o for o in genome.organs if not isinstance(o, Muscle)]
+        # A segment, a muscle, a joint, the heading, or another organ.
+        weights = np.array([0.35, 0.3, 0.3, 0.05, 0.15 if organs else 0])
+        choice = self.rng.choice(5, p=weights / weights.sum())
         if choice == 0:
             old = self.pick(genome.segments)
             length, radius = self.scale(old.length, LENGTHS), self.scale(old.radius, RADII)
@@ -89,11 +95,21 @@ class Mutator:
         if choice == 2:
             old = self.pick(genome.segments[1:])
             return _swap(genome, old, replace(old, joint=self._tune_joint(old.joint)))
-        return replace(genome, heading=self.shift(genome.heading, 10, -180, 180))
+        if choice == 3:
+            return replace(genome, heading=self.shift(genome.heading, 10, -180, 180))
+        old = self.pick(organs)
+        if self.rng.random() >= MOVE_OUT:
+            return _swap(genome, old, replace(old, on=self._nudge(old.on)))
+        home = self.pick([s.id for s in genome.segments if s.id != old.on.segment])
+        on = replace(old.on, segment=home, at=round(self.rng.random(), 3))
+        return _swap(genome, old, replace(old, on=on))
 
     def _nudge(self, end: Attachment) -> Attachment:
-        at, side = self.shift(end.at, 0.05, 0, 1), end.side + self.rng.normal(0, 12)
-        return replace(end, at=at, side=round((side + 180) % 360 - 180, 1))
+        end = replace(end, at=self.shift(end.at, 0.05, 0, 1))
+        if end.side is None:
+            return end
+        side = end.side + self.rng.normal(0, 12)
+        return replace(end, side=round((side + 180) % 360 - 180, 1))
 
     def _tune_joint(self, joint: Joint) -> Joint:
         low, high = self.shift(joint.min, 6, -120, 0), self.shift(joint.max, 6, 0, 120)
@@ -149,23 +165,54 @@ class Mutator:
         return replace(genome, organs=(*genome.organs, muscle))
 
     def add_brain(self, genome: Genome) -> Genome:
-        return self._add_organ(genome, Brain, "brain")
+        return self._add_organ(genome, Brain)
 
     def add_reserve(self, genome: Genome) -> Genome:
-        return self._add_organ(genome, Reserve, "reserve")
+        return self._add_organ(genome, Reserve)
 
-    def _add_organ(self, genome: Genome, kind: type, name: str) -> Genome:
+    def _add_organ(self, genome: Genome, kind: type) -> Genome:
+        """In one of the segments, or in a new one made for it: evolution then sorts them out."""
+        if self.rng.random() < OWN_BODY:
+            genome, home = self._new_body(genome, kind.mass / DENSITY)
+            on = Attachment(home, 0.5, None)
+        else:
+            on = self._home(genome)
+        return replace(genome, organs=(*genome.organs, kind(self.name(kind.type), on)))
+
+    def _home(self, genome: Genome) -> Attachment:
         """On a symmetric body, in the middle or by pairs: a weight on one side makes it turn."""
         spots = [
-            Attachment(
-                self.pick(genome.segments).id,
-                round(self.rng.random(), 3),
-                round(self.rng.uniform(-180, 180), 1),
-            )
-            for _ in range(300)
+            Attachment(self.pick(genome.segments).id, round(self.rng.random(), 3), None)
+            for _ in range(100)
         ]
-        on = center(genome, spots) if self.rng.random() < 0.5 else spots[0]
-        return replace(genome, organs=(*genome.organs, kind(self.name(name), on)))
+        return center(genome, spots) if self.rng.random() < 0.5 else spots[0]
+
+    def _new_body(self, genome: Genome, volume: float) -> tuple[Genome, str]:
+        """A small segment on a stiff joint, without muscle, just big enough for one organ."""
+        radius = round(self.rng.uniform(0.04, 0.09), 4)
+        length = max(LENGTHS[0], SPARE * volume / (math.pi * radius**2))
+        middle = middle_joints(genome)
+        if middle and self.rng.random() < 0.5:
+            parent, at = self.pick(middle)
+            up = self.rng.uniform(-math.pi, math.pi)
+            frame = rest_frames(genome)[parent][1]
+            direction = frame.T @ [math.cos(up), 0, math.sin(up)]
+            axis = frame.T @ [0, 1, 0]
+        else:
+            parent, at = self.pick(genome.segments).id, float(self.pick((0.0, 0.5, 1.0)))
+            direction = self.rng.normal(size=3)
+            axis = np.cross(direction, self.rng.normal(size=3))
+        reach = round(self.rng.uniform(10, 40), 1)
+        joint = Joint(
+            axis=self.turn(axis, 0),
+            direction=self.turn(direction, 0),
+            at=at,
+            min=-reach,
+            max=reach,
+            spring=round(self.rng.uniform(5, 30), 2),
+        )
+        segment = Segment(self.name("segment"), round(length, 4), radius, parent, joint)
+        return replace(genome, segments=(*genome.segments, segment)), segment.id
 
     def mirror(self, genome: Genome) -> Genome:
         """Copy a limb to the other side of the segment that carries it."""
@@ -251,9 +298,9 @@ def _attempt(mutator: Mutator, kind: Mutation, genome: Genome) -> Genome | None:
     twins = Symmetry.of(genome)
     for _ in range(ATTEMPTS // 5):
         try:
-            changed = kind(mutator, genome)
+            changed = settle(genome, kind(mutator, genome), RADII[1])
             if twins and mutator.rng.random() < SYMMETRY:
-                changed = echo(genome, changed, twins, mutator.name)
+                changed = settle(genome, echo(genome, changed, twins, mutator.name), RADII[1])
             check_body(changed)
         except InvalidGenome:
             continue
@@ -279,6 +326,8 @@ def _descendants(genome: Genome, root: str) -> set[str]:
 def _flip_side(part: Joint | Attachment) -> Joint | Attachment:
     """Mirror left and right. A hinge axis is a rotation, so its other two parts flip."""
     if isinstance(part, Attachment):
+        if part.side is None:
+            return part
         return replace(part, side=-part.side)
     (ax, ay, az), (dx, dy, dz) = part.axis, part.direction
     return replace(part, axis=(-ax, ay, -az), direction=(dx, -dy, dz))
@@ -287,6 +336,8 @@ def _flip_side(part: Joint | Attachment) -> Joint | Attachment:
 def _flip_top(part: Joint | Attachment) -> Joint | Attachment:
     """Mirror top and bottom."""
     if isinstance(part, Attachment):
+        if part.side is None:
+            return part
         return replace(part, side=math.remainder(180 - part.side, 360))
     (ax, ay, az), (dx, dy, dz) = part.axis, part.direction
     return replace(part, axis=(-ax, -ay, az), direction=(dx, dy, -dz))

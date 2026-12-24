@@ -7,7 +7,8 @@ import pytest
 from creatures import ANCESTOR, BRANCHED
 from evolving_creatures.body import build_model, check_body, rest_frames
 from evolving_creatures.genome import Attachment, Genome, InvalidGenome, Reserve
-from evolving_creatures.mutation import SHARES, Mutator, _attempt
+from evolving_creatures.housing import settle
+from evolving_creatures.mutation import RADII, SHARES, Mutator, _attempt
 from evolving_creatures.symmetry import Symmetry, echo
 
 
@@ -26,7 +27,7 @@ def swing(genome: Genome, angles: dict[str, float], turn: float = 0.0) -> mujoco
 def test_the_ancestor_is_symmetric_until_a_weight_is_added_on_one_side():
     assert Symmetry.of(ANCESTOR).segments == {"s1": "s2", "s2": "s1"}
     assert Symmetry.of(BRANCHED) is None
-    lopsided = Reserve("r", Attachment("s1", 0.5))
+    lopsided = Reserve("r", Attachment("s1", 0.5, None))
     assert Symmetry.of(replace(ANCESTOR, organs=(*ANCESTOR.organs, lopsided))) is None
 
 
@@ -45,7 +46,10 @@ def test_repeated_mutations_move_as_mirror_images(seed):
         mutator = Mutator(f"c{grown}", rng)
         kind = list(SHARES)[rng.integers(len(SHARES))]
         try:
-            changed = echo(genome, kind(mutator, genome), Symmetry.of(genome), mutator.name)
+            changed = settle(genome, kind(mutator, genome), RADII[1])
+            changed = echo(genome, changed, Symmetry.of(genome), mutator.name)
+            changed = settle(genome, changed, RADII[1])
+            assert Symmetry.of(changed)
             check_body(changed)
             genome = changed
             grown += 1
@@ -66,6 +70,28 @@ def test_repeated_mutations_move_as_mirror_images(seed):
         other = ends[twins.organs[name]]
         gaps = [np.abs(np.subtract(image, o)).max() for o in (other, other[::-1])]
         assert min(gaps) < 0.04
+
+
+def test_a_lone_body_grows_in_the_middle_and_stays_there():
+    """Like a head at the tip of the V, whose two parents are both on one side."""
+    rng, alone = np.random.default_rng(3), 0
+    for i in range(200):
+        mutator = Mutator(f"c{i}", rng)
+        try:
+            grown = echo(
+                ANCESTOR, mutator.add_reserve(ANCESTOR), Symmetry.of(ANCESTOR), mutator.name
+            )
+            grown = settle(ANCESTOR, grown, RADII[1])
+            if len(grown.segments) != 3:
+                continue
+            head = grown.segments[2].id
+            assert [o.on.segment for o in grown.organs if o.volume] == [head]
+            opened = echo(grown, mutator.tune(grown), Symmetry.of(grown), mutator.name)
+        except InvalidGenome:
+            continue
+        assert Symmetry.of(opened).segments[head] == head
+        alone += opened.segments[1].joint != grown.segments[1].joint
+    assert alone > 0
 
 
 def test_every_kind_of_mutation_can_be_repeated():

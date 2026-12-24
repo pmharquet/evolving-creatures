@@ -116,7 +116,9 @@ def test_a_symmetric_body_acts_as_its_mirror_image():
 def test_wiring_names_follow_the_simulator():
     from evolving_creatures.env import FlatGround
 
-    genome = replace(BRANCHED, organs=(*BRANCHED.organs, BrainOrgan("b2", Attachment("foot", 0.5))))
+    genome = replace(
+        BRANCHED, organs=(*BRANCHED.organs, BrainOrgan("b2", Attachment("foot", 0.5, None)))
+    )
     env = FlatGround(genome, worlds=1, seed=0)
     obs, state = env.observe()
     wiring = env.wiring

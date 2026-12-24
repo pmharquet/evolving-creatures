@@ -10,7 +10,7 @@ from dataclasses import dataclass, replace
 
 import numpy as np
 
-from .body import rest_frames, surface_point
+from .body import locate, rest_frames
 from .genome import Attachment, Genome, InvalidGenome, Joint, Muscle, Organ, Segment
 
 MIRROR = np.diag([1.0, -1.0, 1.0])  # y points left
@@ -30,7 +30,7 @@ class Symmetry:
         """Compares the body at rest with its mirror image; None if they differ."""
         by_id, frames = {s.id: s for s in genome.segments}, rest_frames(genome)
         tips = {s.id: _tips(s, *frames[s.id]) for s in genome.segments}
-        middle = _middle(genome, frames)
+        middle = _middle(genome.segments, frames)
 
         def seen(point: np.ndarray) -> np.ndarray:
             return MIRROR @ point + [0, 2 * middle, 0]
@@ -56,7 +56,7 @@ class Symmetry:
             found = []
             for end in organ.ends:
                 origin, frame = frames[end.segment]
-                found.append(origin + frame @ surface_point(by_id[end.segment], end))
+                found.append(origin + frame @ locate(by_id[end.segment], end))
             return found
 
         organs = {}
@@ -103,20 +103,38 @@ def echo(before: Genome, after: Genome, twins: Symmetry, name: Callable[[str], s
             segment = parents[segment]
         return False
 
+    def frames() -> dict[str, tuple[np.ndarray, np.ndarray]]:
+        return rest_frames(replace(after, segments=tuple(segments.values()), heading=heading))
+
     def reflection(segment: str) -> np.ndarray:
         """Turns directions seen from a segment into their mirror images, seen from its twin."""
-        frames = rest_frames(replace(after, segments=tuple(segments.values()), heading=heading))
-        return frames[side[segment]][1].T @ MIRROR @ frames[segment][1]
+        now = frames()
+        return now[side[segment]][1].T @ MIRROR @ now[segment][1]
+
+    def flat(s: Segment) -> Joint:
+        """The joint of a segment that lies in the middle, whatever its parent does."""
+        frame = frames()[s.parent][1]
+        return _flatten(s.joint, frame.T @ MIRROR @ frame)
+
+    def alone(s: Segment) -> bool:
+        """Whether a new segment is its own mirror image."""
+        now = frames()
+        known = [p for p in after.segments if p.id in twins.segments]
+        frame = now[s.parent][1]
+        return abs(now[s.id][0][1] - _middle(known, now)) < CLOSE and _same(
+            _reflect(s.joint, frame.T @ MIRROR @ frame), s.joint, at=False
+        )
 
     for s in after.segments:
         s = segments[s.id]
         if s.id not in side:  # new
             if s.parent not in side:
                 raise InvalidGenome("no mirror image")
-            joint = _reflect(s.joint, reflection(s.parent))
-            if side[s.parent] == s.parent and _same(joint, s.joint):
+            if alone(s):
                 side[s.id] = s.id
+                segments[s.id] = replace(s, joint=flat(s))
                 continue
+            joint = _reflect(s.joint, reflection(s.parent))
             twin = replace(s, id=name("segment"), parent=side[s.parent], joint=joint)
             segments[twin.id] = twin
             parents[twin.id] = twin.parent
@@ -126,7 +144,7 @@ def echo(before: Genome, after: Genome, twins: Symmetry, name: Callable[[str], s
         twin = segments[side[s.id]]
         if twin.id == s.id:
             if s.id in changed and s.joint:
-                segments[s.id] = replace(s, joint=_flatten(s.joint, reflection(s.parent)))
+                segments[s.id] = replace(s, joint=flat(s))
         elif s.parent == twin.id:  # the hinge itself is in the middle
             if s.id in changed and s.joint != old[s.id].joint:
                 joint, turned = _rehinge(old[s.id].joint, s.joint)
@@ -141,6 +159,9 @@ def echo(before: Genome, after: Genome, twins: Symmetry, name: Callable[[str], s
             joint = _reflect(s.joint, reflection(s.parent)) if s.joint else None
             segments[twin.id] = replace(twin, length=s.length, radius=s.radius, joint=joint)
 
+    for s in after.segments:  # their parents may have turned since
+        if s.joint and s.id in side and side[s.id] == s.id and side[s.parent] != s.parent:
+            segments[s.id] = replace(segments[s.id], joint=flat(segments[s.id]))
     after = replace(after, segments=_parents_first(segments), heading=round(heading, 3))
 
     def moved(end: Attachment) -> Attachment:
@@ -153,8 +174,9 @@ def echo(before: Genome, after: Genome, twins: Symmetry, name: Callable[[str], s
             if fresh and offset(after, organ.on) > CENTERED:
                 twin = name(organ.type)
                 organs[twin] = replace(organ, id=twin, on=moved(organ.on))
-            elif not fresh and twin != organ.id and leads(organ.on.segment):
-                organs[twin] = replace(organs[twin], on=moved(organ.on))
+            elif not fresh and twin != organ.id and twin not in changed:
+                if organ.id in changed or leads(organ.on.segment):
+                    organs[twin] = replace(organs[twin], on=moved(organ.on))
             continue
         touched = organ.id in changed or any(leads(end.segment) for end in organ.ends)
         start, end = moved(organ.start), moved(organ.end)
@@ -189,20 +211,27 @@ def center(genome: Genome, spots: list[Attachment]) -> Attachment:
     return spots[offsets.index(min(offsets))]
 
 
+def middle_joints(genome: Genome) -> list[tuple[str, float]]:
+    """Places, by segment, where a new one could grow in the middle."""
+    spots = [Attachment(s.id, at, None) for s in genome.segments for at in (0.0, 0.5, 1.0)]
+    offsets = _offsets(genome, spots)
+    return [(p.segment, p.at) for p, far in zip(spots, offsets, strict=True) if far < CLOSE]
+
+
 def _offsets(genome: Genome, spots: Sequence[Attachment]) -> list[float]:
     by_id, frames = {s.id: s for s in genome.segments}, rest_frames(genome)
-    middle = _middle(genome, frames)
+    middle = _middle(genome.segments, frames)
 
     def across(spot: Attachment) -> float:
         origin, frame = frames[spot.segment]
-        return (origin + frame @ surface_point(by_id[spot.segment], spot))[1]
+        return (origin + frame @ locate(by_id[spot.segment], spot))[1]
 
     return [abs(across(spot) - middle) for spot in spots]
 
 
-def _middle(genome: Genome, frames: dict[str, tuple[np.ndarray, np.ndarray]]) -> float:
-    masses = np.array([s.mass for s in genome.segments])
-    centers = [np.mean(_tips(s, *frames[s.id]), axis=0)[1] for s in genome.segments]
+def _middle(segments: Sequence[Segment], frames: dict) -> float:
+    masses = np.array([s.mass for s in segments])
+    centers = [np.mean(_tips(s, *frames[s.id]), axis=0)[1] for s in segments]
     return float(masses @ centers / masses.sum())
 
 
@@ -210,6 +239,8 @@ def _reflect(part: Joint | Attachment, turn: np.ndarray) -> Joint | Attachment:
     """`turn` may reverse a segment: its start is then the twin's end."""
     at = round(1 - part.at, 4) if turn[0, 0] < 0 else part.at
     if isinstance(part, Attachment):
+        if part.side is None:
+            return replace(part, at=at)
         angle = math.radians(part.side)
         _, y, z = turn @ [0, math.sin(angle), math.cos(angle)]
         return replace(part, at=at, side=round(math.degrees(math.atan2(y, z)), 2))
@@ -246,14 +277,15 @@ def _midway(a: Attachment, b: Attachment) -> Attachment:
     return replace(a, at=round((a.at + b.at) / 2, 4), side=round(math.degrees(side), 2))
 
 
-def _same(a: Joint | Attachment, b: Joint | Attachment) -> bool:
+def _same(a: Joint | Attachment, b: Joint | Attachment, at: bool = True) -> bool:
     if isinstance(a, Attachment):
         return (
             a.segment == b.segment
             and abs(a.at - b.at) < 0.05
             and abs(math.remainder(a.side - b.side, 360)) < 15
         )
-    return abs(a.at - b.at) < 0.05 and np.dot(a.direction, b.direction) > 0.98
+    alike = np.dot(a.direction, b.direction) / np.linalg.norm(b.direction) > 0.98
+    return alike and not (at and abs(a.at - b.at) >= 0.05)
 
 
 def _unit(vector: np.ndarray) -> tuple[float, float, float]:

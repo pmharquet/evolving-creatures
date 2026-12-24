@@ -25,9 +25,9 @@ BRANCHED = Genome(
     ),
     (
         Muscle("m2", Attachment("left", 0.5, 180), Attachment("foot", 0.5, 90), 60.0),
-        Reserve("r", Attachment("trunk", 0.5)),
+        Reserve("r", Attachment("trunk", 0.5, None)),
         Muscle("m1", Attachment("trunk", 0.8, 0), Attachment("right", 0.6, 0), 120.0),
-        Brain("b", Attachment("trunk", 0.1)),
+        Brain("b", Attachment("trunk", 0.1, None)),
     ),
     heading=30.0,
 )

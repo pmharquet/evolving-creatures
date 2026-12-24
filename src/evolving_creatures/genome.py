@@ -53,20 +53,26 @@ class Segment:
     def mass(self) -> float:
         return DENSITY * math.pi * self.radius**2 * (self.length + 4 / 3 * self.radius)
 
+    def share(self, organ: "Organ") -> float:
+        """Share of the segment's length that an organ takes inside it."""
+        return organ.volume / (math.pi * self.radius**2 * self.length)
+
 
 @dataclass(frozen=True)
 class Attachment:
-    """A point on a segment's surface."""
+    """A point of a segment, on its skin or on its bone."""
 
     segment: str
     at: float  # along the segment, from 0 to 1
-    side: float = 0.0  # around the segment: 0 is up, 90 is left
+    side: float | None = 0.0  # around the segment: 0 is up, 90 is left, None is inside
 
 
 @dataclass(frozen=True)
 class Muscle:
-    """Pulls between two points. It cannot push."""
+    """Pulls between two points on the skin of two segments. It cannot push."""
 
+    volume = 0.0
+    inside = False
     id: str
     start: Attachment
     end: Attachment
@@ -87,19 +93,24 @@ class Muscle:
 
 
 @dataclass(frozen=True)
-class _Fixed:
-    """An organ attached at a single point."""
+class _Inner:
+    """An organ housed in a segment, where it takes the room its weight in flesh would."""
 
     id: str
     on: Attachment
+    inside = True
 
     @property
     def ends(self) -> tuple[Attachment, ...]:
         return (self.on,)
 
+    @property
+    def volume(self) -> float:
+        return self.mass / DENSITY
+
 
 @dataclass(frozen=True)
-class Brain(_Fixed):
+class Brain(_Inner):
     """32 more neurons in each hidden layer."""
 
     type: str = field(default="brain", init=False)
@@ -108,7 +119,7 @@ class Brain(_Fixed):
 
 
 @dataclass(frozen=True)
-class Reserve(_Fixed):
+class Reserve(_Inner):
     """500 J more."""
 
     type: str = field(default="reserve", init=False)
@@ -177,6 +188,8 @@ class Genome:
             for end in organ.ends:
                 require(end.segment in known, f"{organ.id} is attached to nothing")
                 require(0 <= end.at <= 1, f"{organ.id} is attached outside its segment")
+                inside = "inside" if organ.inside else "on the skin of"
+                require((end.side is None) == organ.inside, f"{organ.id} must be {inside} it")
             if isinstance(organ, Muscle):
                 require(organ.start.segment != organ.end.segment, f"{organ.id} crosses no joint")
                 require(organ.force > 0, f"{organ.id} has no force")
