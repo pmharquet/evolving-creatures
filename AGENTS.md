@@ -36,6 +36,7 @@ How UI text and docs read. Write the English source.
 - Keep `cone="elliptic"` in every physics model. Why: MuJoCo's default pyramid makes friction uneven by direction, and the first gait lived off that flaw. (#5)
 - House every organ that has a volume inside a segment (`housing.py`), and let evolution decide whether organs share one; only skin and fins stay outside. Why: the user wants organs in the body, not stuck on it. (#5)
 - After changing how brains learn, check on several mutated bodies that learning ends above the reflex it started from. Why: a fixed learning rate erased strong reflexes at the first update, unseen on the ancestor. (#5)
+- Follow the center of mass to see where a creature goes, never one segment. Why: a leg that folds looked like a creature that turns. (#6)
 - Look up bodies and actuators by name (`model.body(id)`), never by their rank in the genome. Why: MuJoCo lists segments depth first, so replays swapped two limbs. (#3)
 - Test anything that handles bodies on a branched one, not only the ancestor. Why: with two segments, every order is the right one. (#3)
 
