@@ -4,7 +4,7 @@
 ground. Six brains trained from scratch with six seeds all reach it.
 
 > Phase 3 found that friction was too weak along diagonals, and that this gait lived off it.
-> With exact friction the criterion still holds, at 1.95 to 2.89 m: see
+> With exact friction the criterion still holds, at 2.07 to 2.85 m: see
 > [Phase 3](phase-3.md#a-flaw-in-phase-1). The numbers below are the original ones.
 
 "Steadily" was defined before tuning, on 64 starts of 60 s never seen in training: at least
