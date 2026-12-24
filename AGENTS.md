@@ -21,6 +21,9 @@ How UI text and docs read. Write the English source.
 - Cast eye rays with `GroundRays`, never with MuJoCo Warp's `rangefinder` on a heightfield. Why: the rangefinder took 28 of the 31 ms of a decision. (#1)
 - Make PyTorch use Warp's CUDA stream (as `BatchSim` does) before sharing arrays between them. Why: on separate streams they race and read half-written state. (#1)
 - Run one GPU speed measurement at a time, and check that learning and movement are real before trusting it. Why: parallel runs understated speed several times over, and a flat reward went unnoticed at first. (#1)
+- Judge a gait or a body on the median of at least 64 starts, never on the best of a search. Why: a reflex picked among 2,048 showed 0.257 m/s, but 0.058 over 256 starts. (#2)
+- Replay any new gait with `replay` at a 1 ms step before trusting it. Why: creatures exploit physics flaws, and training runs a coarse 5 ms step. (#2)
+- Give every new ground rolling resistance, as `GROUND` does. Why: without it, a straight body pushed once rolls 60 m for free. (#2)
 
 ## Git workflow
 
