@@ -118,7 +118,7 @@ class Evolution:
         born = self.archive.creatures("generation = ?", generation)
         scores = [c.score for c in population]
         champion = max(population, key=lambda c: c.score)
-        rejected = Counter(c.details["rejected"] for c in born if "rejected" in c.details)
+        reasons = [c.details["rejected"].split(":")[0] for c in born if "rejected" in c.details]
         return {
             "generation": generation,
             "median": round(statistics.median(scores), 2),
@@ -127,7 +127,7 @@ class Evolution:
             "species": {s: len(m) for s, m in self.ecosystem.living().items()},
             "segments": round(statistics.mean(len(c.genome.segments) for c in population), 1),
             "mass": round(statistics.mean(c.genome.mass for c in population), 1),
-            "rejected": dict(rejected),
+            "rejected": dict(Counter(reasons)),
         }
 
 

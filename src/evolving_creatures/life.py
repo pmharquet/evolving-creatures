@@ -15,6 +15,7 @@ from .training import EVALUATION_SEED, Score, evaluate, live
 FINE_STEP = 0.001
 FINE_DECISIONS = 1000  # 20 s
 FINE_SHARE = 0.5  # of the distance that must survive
+NOTICEABLE = 0.5  # m; below this, both distances are noise
 MAX_MEAN_SPEED = 10.0  # m/s; no honest body of this size goes faster
 
 
@@ -71,7 +72,7 @@ def _suspicion(genome: Genome, brain: Brain, score: Score, order: Order) -> str 
         coarse = score.traces[FINE_DECISIONS - 1].median().item()
         seed = EVALUATION_SEED + order.course
         fine = evaluate(genome, brain, seed, decisions=FINE_DECISIONS, step=FINE_STEP).distance
-        if fine < FINE_SHARE * coarse:
+        if fine < FINE_SHARE * coarse and coarse > NOTICEABLE:
             return f"finer physics disagrees: {fine:.2f} m instead of {coarse:.2f} m in 20 s"
     return None
 
