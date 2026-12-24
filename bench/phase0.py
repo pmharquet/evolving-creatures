@@ -57,7 +57,9 @@ class Env:
             self.fixed_power += 0.5 * body.eyes + 0.1 + 0.05 * segments  # eyes, ear, skin
             heights = torch.tensor(model.hfield_data, device="cuda", dtype=torch.float32)
             heights = heights.reshape(model.hfield_nrow[0], -1) * RELIEF_HEIGHT
-            self.rays = GroundRays(heights, RELIEF_HALF_SIZE)
+            self.rays = GroundRays(
+                heights[None], RELIEF_CELL, (-RELIEF_HALF_SIZE, -RELIEF_HALF_SIZE)
+            )
             self.eyes = [model.site(f"eye{i}").id for i in range(body.eyes)]
             self.fan = torch.tensor(eye_rays(), device="cuda", dtype=torch.float32)
             # Highest point under the body, so that no creature starts inside a bump.
@@ -100,7 +102,7 @@ class Env:
             eyes.expand(-1, -1, len(self.fan), -1), self.fan.expand(*eyes.shape[:2], -1, -1)
         )
         origins = self.sim.site_position[:, self.eyes, None].expand_as(directions)
-        return self.rays.cast(origins, directions).flatten(1)
+        return self.rays.cast(origins.flatten(1, 2), directions.flatten(1, 2))[0]
 
     def step(self, action: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         s = self.sim
@@ -190,10 +192,10 @@ def measure(segments: int, relief: bool, worlds: int, seconds: float, agitated: 
     judge = Env(segments, relief, EVALUATION_WORLDS)
     with torch.no_grad():
         for _ in range(20):
-            judge.restart(judge.step(trainer.model.act(judge.observe()[0]))[1])
+            judge.restart(judge.step(trainer.model.act(judge.observe()[0])[0])[1])
         start = clock()
         for _ in range(200):
-            judge.restart(judge.step(trainer.model.act(judge.observe()[0]))[1])
+            judge.restart(judge.step(trainer.model.act(judge.observe()[0])[0])[1])
         evaluation = (clock() - start) / 200 * EPISODE_DECISIONS
 
     rate = decisions / (rollout + update)
