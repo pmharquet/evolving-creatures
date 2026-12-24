@@ -29,6 +29,12 @@ Train the ancestor, a two-segment creature, from scratch (about 30 s per seed):
 uv run python -m evolving_creatures.train creatures/ancestor.json
 ```
 
+Evolve its body, generation after generation. Stop at any time; the same command resumes:
+
+```sh
+uv run python -m evolving_creatures.evolution runs/flat --generations 20
+```
+
 ## Viewer
 
 Needs [Rust](https://rustup.rs/), not the NVIDIA GPU. The first build takes about 10 minutes,
