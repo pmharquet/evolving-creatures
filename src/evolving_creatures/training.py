@@ -15,6 +15,10 @@ from .sim import DECISION_TIME
 WORLDS = 2048
 EVALUATION_WORLDS = 64
 EVALUATION_SEED = 1_000_000  # far from training seeds: courses are never shared
+REFLEX_WARMUP = 50  # decisions of pure noise, to learn what senses usually say
+REFLEX_DECISIONS = 300
+REFLEX_FINALISTS = 32
+REFLEX_STRENGTH = 3.0
 WINDOW = 250  # decisions; steady progress is judged over 5 s
 
 
@@ -64,6 +68,52 @@ class Trainer:
         self.model.obs_norm.update(self.obs)
         self.model.state_norm.update(self.states)
         self.ppo.update(self.obs, self.states, self.actions, self.rewards, self.dones)
+
+
+@torch.no_grad()
+def find_reflex(env, model: ActorCritic) -> int:
+    """Give a blank brain the best of many random reflexes, and return the decisions spent.
+
+    Exploration around a creature that does nothing rarely finds a gait: small moves lead
+    nowhere. But among thousands of random connections to the muscles, some already walk.
+    """
+    everyone = torch.ones(env.worlds, dtype=torch.bool, device="cuda")
+    first, last = model.actor[0], model.actor[-1]
+    # Nothing in these short trials tells how to react to energy running out.
+    first.weight[:, env.wiring.senses.index("energy")] = 0.0
+    model.obs_norm.update(_senses(env, REFLEX_WARMUP, lambda obs: REFLEX_STRENGTH * noise(env)))
+
+    weights = torch.randn(env.worlds, last.out_features, last.in_features + 1, device="cuda")
+    weights *= REFLEX_STRENGTH
+    seen = _senses(env, REFLEX_WARMUP, lambda obs: REFLEX_STRENGTH * noise(env))
+    thoughts = model.actor[:-1](model.obs_norm(seen)).square().mean((0, 1)).sqrt()
+    weights[..., :-1] /= thoughts * last.in_features**0.5
+    # Starts given to each reflex, and how many go on to the next round.
+    contest = [(1, REFLEX_FINALISTS), (env.worlds // REFLEX_FINALISTS, 1)]
+    for starts, winners in contest:
+        env.restart(everyone)
+        for _ in range(REFLEX_DECISIONS):
+            env.step(model.act(env.observe()[0], weights.repeat_interleave(starts, 0)))
+        reached = env.distance.nan_to_num(-1.0).view(-1, starts).median(dim=1).values
+        weights = weights[reached.topk(winners).indices]
+    last.weight.copy_(weights[0, :, :-1])
+    last.bias.copy_(weights[0, :, -1])
+    env.restart(everyone)
+    model.renormalize(_senses(env, REFLEX_DECISIONS, model.act))
+    return env.worlds * (2 * REFLEX_WARMUP + 3 * REFLEX_DECISIONS)
+
+
+def noise(env) -> torch.Tensor:
+    return torch.randn(env.worlds, env.actions, device="cuda")
+
+
+def _senses(env, decisions: int, policy) -> torch.Tensor:
+    """What is sensed during a few decisions."""
+    seen = []
+    for _ in range(decisions):
+        seen.append(env.observe()[0])
+        env.step(policy(seen[-1]))
+    return torch.stack(seen)
 
 
 @dataclass(frozen=True)
@@ -150,9 +200,13 @@ def live(
     """Train for one life, from the parent's brain or from a blank one."""
     torch.manual_seed(seed)
     env = FlatGround(genome, WORLDS, seed)
-    env.scatter()
     config = config or PPOConfig()
-    model = inherit(parent, env.wiring) if parent else blank(env.wiring, config.initial_std)
+    if parent:
+        model = inherit(parent, env.wiring)
+    else:
+        model = blank(env.wiring, config.initial_std).cuda()
+        decisions -= find_reflex(env, model)
+    env.scatter()
     trainer = Trainer(env, model, config)
     for i in range(max(1, decisions // trainer.decisions)):
         trainer.iterate()

@@ -74,6 +74,26 @@ def test_lost_organs_take_their_connections_away():
     torch.testing.assert_close(new[4].weight, old[4].weight[[1]][:, kept])
 
 
+def test_new_statistics_do_not_change_actions():
+    model, x = trained(PARENT).model(), torch.randn(200, 3) + 1
+    before = model.act(x)
+    model.renormalize(x)
+    torch.testing.assert_close(model.act(x), before, atol=1e-4, rtol=1e-4)
+    torch.testing.assert_close(model.obs_norm(x).mean(0), torch.zeros(3), atol=1e-4, rtol=0)
+
+
+def test_a_blank_brain_is_born_with_a_reflex_that_moves():
+    from evolving_creatures.env import FlatGround
+    from evolving_creatures.training import evaluate, find_reflex
+
+    torch.manual_seed(0)
+    env = FlatGround(ANCESTOR, worlds=1024, seed=0)
+    model = blank(env.wiring).cuda()
+    assert find_reflex(env, model) < 2_000_000
+    score = evaluate(ANCESTOR, Brain.of(model, env.wiring), decisions=500)
+    assert score.distance > 0.2 and score.forward_share > 0.9
+
+
 def test_a_symmetric_body_acts_as_its_mirror_image():
     from evolving_creatures.env import FlatGround
 

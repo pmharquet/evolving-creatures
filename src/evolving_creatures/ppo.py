@@ -89,12 +89,29 @@ class ActorCritic(nn.Module):
             self.actor[-1].weight.mul_(0.01)
             self.actor[-1].bias.zero_()
 
-    def act(self, obs: torch.Tensor) -> torch.Tensor:
-        action = self.actor(self.obs_norm(obs))
+    def act(self, obs: torch.Tensor, reflexes: torch.Tensor | None = None) -> torch.Tensor:
+        """Actions for each world; `reflexes` gives each its own last layer, weights then bias."""
+        action = self._think(obs, reflexes)
         if not self.symmetric:
             return action
-        image = self.actor(self.obs_norm(obs[..., self.other_senses]))
+        image = self._think(obs[..., self.other_senses], reflexes)
         return (action + image[..., self.other_muscles]) / 2
+
+    def _think(self, obs: torch.Tensor, reflexes: torch.Tensor | None) -> torch.Tensor:
+        if reflexes is None:
+            return self.actor(self.obs_norm(obs))
+        thoughts = self.actor[:-1](self.obs_norm(obs))
+        return torch.einsum("wmn,wn->wm", reflexes[..., :-1], thoughts) + reflexes[..., -1]
+
+    @torch.no_grad()
+    def renormalize(self, obs: torch.Tensor) -> None:
+        """Take the statistics of these inputs instead, without changing any action."""
+        old, new, first = self.obs_norm, RunningNorm(obs.shape[-1]).to(obs.device), self.actor[0]
+        new.update(obs)
+        (old_scale, new_scale) = ((norm.var + 1e-5).sqrt() for norm in (old, new))
+        first.bias += first.weight @ ((new.mean - old.mean) / old_scale)
+        first.weight *= new_scale / old_scale
+        self.obs_norm = new
 
     @property
     def spread(self) -> torch.Tensor:
