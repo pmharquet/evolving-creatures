@@ -24,10 +24,10 @@ def test_score_ignores_the_time_after_death():
 
 @gpu
 def test_a_resting_creature_only_spends_its_fixed_power():
-    from evolving_creatures.env import FlatGround
+    from evolving_creatures.env import World
 
     genome = Genome.load(ANCESTOR)
-    env = FlatGround(genome, worlds=4, seed=0)
+    env = World(genome, worlds=4, seed=0)
     relaxed = torch.full((4, 1), -50.0, device="cuda")
     for _ in range(100):
         env.step(relaxed)
@@ -40,9 +40,9 @@ def test_a_resting_creature_only_spends_its_fixed_power():
 
 @gpu
 def test_life_ends_at_zero_joules_and_restart_touches_only_that_world():
-    from evolving_creatures.env import FlatGround
+    from evolving_creatures.env import World
 
-    env = FlatGround(Genome.load(ANCESTOR), worlds=2, seed=0)
+    env = World(Genome.load(ANCESTOR), worlds=2, seed=0)
     hard = torch.full((2, 1), 50.0, device="cuda")
     for _ in range(30):
         env.step(hard)
