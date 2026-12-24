@@ -4,7 +4,7 @@ use bevy::{prelude::*, ui::RelativeCursorPosition};
 
 use crate::{
     playback::Playback,
-    replay::Pose,
+    replay::{Organ, Pose},
     scene::{CurrentReplay, Orbiting, Part, Shown, View, muscle_color},
 };
 
@@ -87,6 +87,29 @@ fn gauge(parent: &mut ChildSpawnerCommands, bar: Bar, height: f32) {
         });
 }
 
+/// Organs of the same kind together, in the order the body lists them: large bodies have dozens.
+fn by_kind(organs: &[Organ]) -> Vec<(&str, Vec<&Organ>)> {
+    let mut kinds: Vec<(&str, Vec<&Organ>)> = Vec::new();
+    for organ in organs {
+        match kinds.iter_mut().find(|(kind, _)| *kind == organ.kind) {
+            Some((_, others)) => others.push(organ),
+            None => kinds.push((&organ.kind, vec![organ])),
+        }
+    }
+    kinds
+}
+
+fn describe(kind: &str, organs: &[&Organ]) -> String {
+    let count = if organs.len() > 1 { format!(" x{}", organs.len()) } else { String::new() };
+    let forces = || organs.iter().filter_map(|o| o.force);
+    let (weakest, strongest) = (forces().fold(f32::MAX, f32::min), forces().fold(0.0, f32::max));
+    match strongest {
+        0.0 => format!("{kind}{count}"),
+        _ if weakest.round() == strongest.round() => format!("{kind}{count}, {strongest:.0} N"),
+        _ => format!("{kind}{count}, {weakest:.0} to {strongest:.0} N"),
+    }
+}
+
 pub fn spawn(mut commands: Commands, replay: Res<CurrentReplay>) {
     let header = &replay.0.header;
     let genome = &header.genome;
@@ -132,26 +155,30 @@ pub fn spawn(mut commands: Commands, replay: Res<CurrentReplay>) {
             ),
             Node { margin: UiRect::top(px(8)), ..default() },
         ));
-        let mut muscles = 0;
-        for organ in &genome.organs {
-            card.spawn(Node { align_items: AlignItems::Center, column_gap: px(8), ..default() })
-                .with_children(|r| {
-                    let mut dot = r.spawn((
-                        Node {
-                            width: px(10),
-                            height: px(10),
-                            border_radius: BorderRadius::MAX,
-                            ..default()
-                        },
-                        BackgroundColor(TRACK),
-                    ));
-                    if organ.kind == "muscle" {
-                        dot.insert(MuscleDot(muscles));
-                        muscles += 1;
+        for (kind, organs) in by_kind(&genome.organs) {
+            card.spawn(text(describe(kind, &organs), 13.0, INK));
+            if kind == "muscle" {
+                let dots = Node {
+                    flex_wrap: FlexWrap::Wrap,
+                    column_gap: px(6),
+                    row_gap: px(6),
+                    ..default()
+                };
+                card.spawn(dots).with_children(|r| {
+                    for muscle in 0..organs.len() {
+                        r.spawn((
+                            Node {
+                                width: px(10),
+                                height: px(10),
+                                border_radius: BorderRadius::MAX,
+                                ..default()
+                            },
+                            BackgroundColor(TRACK),
+                            MuscleDot(muscle),
+                        ));
                     }
-                    let force = organ.force.map(|f| format!(", {f:.0} N")).unwrap_or_default();
-                    r.spawn(text(format!("{} {}{force}", organ.id, organ.kind), 13.0, INK));
                 });
+            }
         }
     });
 
@@ -395,5 +422,20 @@ mod tests {
         cursor::<With<Control>>(&mut app, Some(Control::Play), 0.0);
         click(&mut app);
         assert!(!app.world().resource::<Playback>().playing);
+    }
+
+    #[test]
+    fn organs_are_listed_by_kind() {
+        let organ = |kind: &str, force| Organ { id: String::new(), kind: kind.into(), force };
+        let organs = [
+            organ("muscle", Some(300.0)),
+            organ("brain", None),
+            organ("muscle", Some(70.2)),
+            organ("brain", None),
+            organ("reserve", None),
+        ];
+        let lines: Vec<String> = by_kind(&organs).iter().map(|(k, o)| describe(k, o)).collect();
+        assert_eq!(lines, ["muscle x2, 70 to 300 N", "brain x2", "reserve"]);
+        assert_eq!(describe("muscle", &[&organs[0]]), "muscle, 300 N");
     }
 }
