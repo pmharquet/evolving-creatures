@@ -40,7 +40,8 @@ Training writes the median run of the 64, the one whose distance is the score, t
 - Translucent flesh over blue bones. Muscles go from blue at rest to red at full effort.
 - Organs inside the flesh, each taking the room it really has: brain in pink, reserve in yellow.
 - A black dot at the center of mass, and a ring on the ground right below it.
-- Score, weight, distance, speed over the last second, energy left, organs of each kind. Dots show how hard each muscle pulls.
+- Score, weight, distance, speed over the last second, energy left, organs of each kind. Dots
+  show how hard each muscle pulls.
 
 ## Left for later phases
 
