@@ -32,11 +32,11 @@ uv run python -m evolving_creatures.train creatures/ancestor.json
 Evolve its body, generation after generation. Stop at any time; the same command resumes:
 
 ```sh
-uv run python -m evolving_creatures.evolution runs/courses --generations 20
+uv run python -m evolving_creatures.evolution runs/islands --generations 20
 uv run python -m evolving_creatures.evolution runs/flat --generations 20 --ground endless
 ```
 
-The first one uses courses with slopes, steps and water, the second an endless flat ground.
+The first one evolves four islands (plain, hills, stairs, lakes), the second an endless flat ground.
 
 ## Viewer
 
