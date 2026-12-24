@@ -15,7 +15,8 @@ from evolving_creatures.recording import Replay
 
 pytestmark = pytest.mark.skipif(not torch.cuda.is_available(), reason="needs an NVIDIA GPU")
 
-TINY = Settings(children=3, together=1, blank_life=200_000, inherited_life=100_000)
+GROUNDS = {"plain": ("flat",), "stairs": ("steps",)}
+TINY = Settings(children=3, together=1, blank_life=200_000, inherited_life=100_000, islands=GROUNDS)
 
 
 def test_a_run_can_be_interrupted_and_resumed(tmp_path, monkeypatch):
@@ -45,9 +46,12 @@ def test_a_run_can_be_interrupted_and_resumed(tmp_path, monkeypatch):
             assert creature.genome.parent is not None and creature.mutations
             if creature.alive:
                 assert Brain.load(archive.brain_path(creature.id)).wiring.outputs
-        shown = Replay.load(archive.replay_path(history[-1]["champion"]))
+        assert [c.island for c in creatures] == ["plain", "stairs", "plain", "stairs", "plain"]
+        best = history[-1]["islands"]["stairs"]
+        shown = Replay.load(archive.replay_path(best["champion"]))
+        assert set(shown.header["course"]["kinds"]) == {"steps"}
         assert shown.heights.shape == (ROWS, COLUMNS) and shown.water.shape == (COLUMNS,)
-        assert shown.header["score"]["distance"] == pytest.approx(history[-1]["best"], abs=0.02)
+        assert shown.header["score"]["distance"] == pytest.approx(best["best"], abs=0.02)
 
     with Archive(tmp_path) as archive:
         Evolution(archive, ANCESTOR, replace(TINY, together=2))  # another machine may resume

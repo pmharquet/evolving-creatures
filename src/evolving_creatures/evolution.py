@@ -12,7 +12,7 @@ import time
 from collections import Counter
 from collections.abc import Iterable
 from concurrent.futures import ProcessPoolExecutor
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, field, replace
 from itertools import batched
 from multiprocessing import get_context
 from pathlib import Path
@@ -23,9 +23,9 @@ import warp as wp
 from .archive import Archive, Creature
 from .course import KINDS
 from .genome import Genome
+from .islands import ISLANDS, Archipelago
 from .life import Order, Outcome, film, rear
 from .mutation import mutate
-from .species import Ecosystem
 
 ANCESTORS = 8  # brains trained from scratch for the ancestor, as generation 0
 
@@ -38,7 +38,8 @@ class Settings:
     blank_life: int = 5_000_000  # decisions
     inherited_life: int = 2_000_000
     inherit: bool = True
-    kinds: tuple[str, ...] = KINDS  # blocks of the courses; none for endless flat ground
+    # Blocks of the courses of each island; none for endless flat ground.
+    islands: dict[str, tuple[str, ...]] = field(default_factory=ISLANDS.copy)
 
 
 class Evolution:
@@ -50,7 +51,7 @@ class Evolution:
             raise SystemExit(f"{archive.folder} was started with other settings: {saved}")
         archive.put("settings", chosen)
         self.archive, self.ancestor, self.settings = archive, ancestor, settings
-        self.ecosystem = Ecosystem(archive)
+        self.archipelago = Archipelago(archive, tuple(settings.islands))
         self.pool: ProcessPoolExecutor | None = None
 
     def run(self, generations: int, report=print) -> None:
@@ -58,10 +59,9 @@ class Evolution:
         for generation in range(len(history), generations + 1):
             start = time.perf_counter()
             self.breed(generation)
-            ended = self.ecosystem.end_stagnant(generation)
             self.film_the_best()
             summary = self.summary(generation)
-            summary |= {"ended": ended, "seconds": round(time.perf_counter() - start)}
+            summary["seconds"] = round(time.perf_counter() - start)
             history.append(summary)
             self.archive.put("history", history)
             report(json.dumps(summary))
@@ -78,6 +78,11 @@ class Evolution:
             outcomes = self.rear_all([order for order, _ in conceived])
             for number, (order, mutations), outcome in zip(batch, conceived, outcomes, strict=True):
                 self.welcome(number, order, mutations, outcome)
+                self.archipelago.make_room()
+
+    def home(self, number: int) -> str:
+        """Children are born on each island in turn."""
+        return tuple(self.settings.islands)[number % len(self.settings.islands)]
 
     def rear_all(self, orders: list[Order]) -> Iterable[Outcome]:
         """Rear children side by side: one alone leaves the GPU idle most of the time."""
@@ -90,7 +95,7 @@ class Evolution:
         return self.pool.map(rear, orders)
 
     def conceive(self, number: int, generation: int) -> tuple[Order, list[str]]:
-        settings = self.settings
+        settings, island = self.settings, self.home(number)
         order = Order(
             genome=replace(self.ancestor, id=f"c{number}"),
             brain=self.archive.brain_path(f"c{number}"),
@@ -98,15 +103,16 @@ class Evolution:
             decisions=settings.blank_life,
             seed=settings.seed * 1_000_000 + number,
             course=generation,
-            kinds=settings.kinds,
+            kinds=tuple(settings.islands[island]),
         )
         if generation == 0:
             return order, []
         rng = np.random.default_rng([settings.seed, number])
-        parent = self.ecosystem.choose_parent(number, rng)
+        parent = self.archipelago.choose_parent(island, rng)
         genome, mutations = mutate(parent.genome, f"c{number}", rng, generation)
-        rivals = self.ecosystem.living()[parent.species]
-        order = replace(order, genome=genome, to_beat=max(c.score for c in rivals))
+        rivals = self.archipelago.living()[island]
+        record = max((c.score for c in rivals), default=0.0)
+        order = replace(order, genome=genome, to_beat=record)
         if settings.inherit:
             order = replace(
                 order,
@@ -118,44 +124,47 @@ class Evolution:
         return order, mutations
 
     def welcome(self, number: int, order: Order, mutations: list[str], outcome: Outcome) -> None:
-        """Archive a child, and give it a place if it deserves one."""
-        genome, species = order.genome, None
-        if outcome.rejected is None:
-            species = self.ecosystem.place(genome, outcome.score, genome.generation)
-        details = dict(outcome.details)
-        if species is None:
-            details["rejected"] = outcome.rejected or "not good enough to found a species"
-        alive = species is not None
+        """Archive a child, and give it a place unless it cheated."""
+        details, alive = dict(outcome.details), outcome.rejected is None
+        if not alive:
+            details["rejected"] = outcome.rejected
+        island, score = self.home(number), outcome.score
         self.archive.add(
-            Creature(number, genome, species, alive, outcome.score, tuple(mutations), details)
+            Creature(number, order.genome, island, alive, score, tuple(mutations), details)
         )
-        self.ecosystem.make_room()
 
     def film_the_best(self) -> None:
-        """Replays of the best of each species, for the viewer."""
-        for members in self.ecosystem.living().values():
+        """Replays of the best of each island, for the viewer."""
+        for island, members in self._inhabited().items():
             best = max(members, key=lambda c: c.score)
             path = self.archive.replay_path(best.id)
             if not path.exists():
                 brain, course = self.archive.brain_path(best.id), best.genome.generation
-                film(best.genome, brain, course, path, self.settings.kinds)
+                film(best.genome, brain, course, path, tuple(self.settings.islands[island]))
 
     def summary(self, generation: int) -> dict:
         population = self.archive.population()
         born = self.archive.creatures("generation = ?", generation)
-        scores = [c.score for c in population]
-        champion = max(population, key=lambda c: c.score)
         reasons = [c.details["rejected"].split(":")[0] for c in born if "rejected" in c.details]
         return {
             "generation": generation,
-            "median": round(statistics.median(scores), 2),
-            "best": round(champion.score, 2),
-            "champion": champion.id,
-            "species": {s: len(m) for s, m in self.ecosystem.living().items()},
+            "islands": {name: _standing(members) for name, members in self._inhabited().items()},
             "segments": round(statistics.mean(len(c.genome.segments) for c in population), 1),
             "mass": round(statistics.mean(c.genome.mass for c in population), 1),
             "rejected": dict(Counter(reasons)),
         }
+
+    def _inhabited(self) -> dict[str, list[Creature]]:
+        return {name: members for name, members in self.archipelago.living().items() if members}
+
+
+def _standing(members: list[Creature]) -> dict:
+    best = max(members, key=lambda c: c.score)
+    return {
+        "median": round(statistics.median(c.score for c in members), 2),
+        "best": round(best.score, 2),
+        "champion": best.id,
+    }
 
 
 def _muscles(genome: Genome) -> set[str]:
@@ -176,18 +185,22 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--blank", action="store_true", help="train every child from scratch")
     parser.add_argument(
-        "--ground", nargs="+", choices=("endless", *KINDS), default=KINDS, metavar="KIND",
-        help=f"blocks the courses are made of ({', '.join(KINDS)}), or endless for a flat plane",
+        "--ground", nargs="+", choices=("endless", *KINDS), metavar="KIND",
+        help="a single island instead of the archipelago: the blocks of its courses "
+        f"({', '.join(KINDS)}), or endless for a flat plane",
     )  # fmt: skip
     args = parser.parse_args()
     _quiet()
-    kinds = tuple(kind for kind in args.ground if kind != "endless")
+    islands = dict(ISLANDS)
+    if args.ground:
+        kinds = tuple(kind for kind in args.ground if kind != "endless")
+        islands = {"+".join(args.ground): kinds}
     settings = Settings(
         seed=args.seed,
         children=args.children,
         together=args.together,
         inherit=not args.blank,
-        kinds=kinds,
+        islands=islands,
     )
     with Archive(args.folder) as archive:
         evolution = Evolution(archive, Genome.load(args.ancestor), settings)

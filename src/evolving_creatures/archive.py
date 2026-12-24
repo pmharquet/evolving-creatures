@@ -14,25 +14,19 @@ from .genome import Genome
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS run (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS species (
-    id INTEGER PRIMARY KEY,
-    founder TEXT NOT NULL,
-    born INTEGER NOT NULL,          -- generation
-    ended INTEGER                   -- generation, when it lost its places
-);
 CREATE TABLE IF NOT EXISTS creatures (
     number INTEGER PRIMARY KEY,     -- order of birth, so also the age
     id TEXT NOT NULL UNIQUE,
     parent TEXT,
     generation INTEGER NOT NULL,
-    species INTEGER,                -- empty when the creature was rejected
-    alive INTEGER NOT NULL,         -- still in the population
+    island TEXT NOT NULL,           -- where it was born and lives
+    alive INTEGER NOT NULL,         -- still in the population; never, if it was rejected
     score REAL,                     -- median distance, in meters
     mutations TEXT NOT NULL,        -- JSON list
     genome TEXT NOT NULL,           -- JSON
     details TEXT NOT NULL           -- JSON: measurements, or why it was rejected
 );
-CREATE INDEX IF NOT EXISTS by_species ON creatures (species, alive);
+CREATE INDEX IF NOT EXISTS by_island ON creatures (island, alive);
 """
 
 
@@ -40,7 +34,7 @@ CREATE INDEX IF NOT EXISTS by_species ON creatures (species, alive);
 class Creature:
     number: int
     genome: Genome
-    species: int | None
+    island: str
     alive: bool
     score: float | None
     mutations: tuple[str, ...]
@@ -49,14 +43,6 @@ class Creature:
     @property
     def id(self) -> str:
         return self.genome.id
-
-
-@dataclass(frozen=True)
-class Species:
-    id: int
-    founder: str
-    born: int
-    ended: int | None
 
 
 class Archive:
@@ -88,7 +74,7 @@ class Archive:
     def add(self, creature: Creature) -> None:
         c = creature
         row = (
-            c.number, c.id, c.genome.parent, c.genome.generation, c.species, c.alive, c.score,
+            c.number, c.id, c.genome.parent, c.genome.generation, c.island, c.alive, c.score,
             json.dumps(c.mutations), c.genome.to_json(), json.dumps(c.details),
         )  # fmt: skip
         with self.db:
@@ -103,16 +89,16 @@ class Archive:
     def creatures(self, where: str = "1", *values) -> list[Creature]:
         """Oldest first."""
         rows = self.db.execute(
-            "SELECT number, genome, species, alive, score, mutations, details "
+            "SELECT number, genome, island, alive, score, mutations, details "
             f"FROM creatures WHERE {where} ORDER BY number",
             values,
         )
         return [
             Creature(
-                number, Genome.from_json(genome), species, bool(alive), score,
+                number, Genome.from_json(genome), island, bool(alive), score,
                 tuple(json.loads(mutations)), json.loads(details),
             )
-            for number, genome, species, alive, score, mutations, details in rows
+            for number, genome, island, alive, score, mutations, details in rows
         ]  # fmt: skip
 
     def population(self) -> list[Creature]:
@@ -120,25 +106,6 @@ class Archive:
 
     def count(self) -> int:
         return self.db.execute("SELECT COUNT(*) FROM creatures").fetchone()[0]
-
-    # Species
-
-    def found(self, species: Species) -> None:
-        with self.db:
-            self.db.execute(
-                "INSERT INTO species VALUES (?, ?, ?, ?)",
-                (species.id, species.founder, species.born, species.ended),
-            )
-
-    def end(self, species: int, generation: int) -> None:
-        """Take all its places away; its creatures stay archived."""
-        with self.db:
-            self.db.execute("UPDATE species SET ended = ? WHERE id = ?", (generation, species))
-            self.db.execute("UPDATE creatures SET alive = 0 WHERE species = ?", (species,))
-
-    def species(self) -> list[Species]:
-        rows = self.db.execute("SELECT id, founder, born, ended FROM species ORDER BY id")
-        return [Species(*row) for row in rows]
 
     # Files
 
