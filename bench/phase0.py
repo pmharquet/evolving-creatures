@@ -25,8 +25,9 @@ from bodies import (
 )
 
 from evolving_creatures.eyes import GroundRays
-from evolving_creatures.ppo import PPO, ActorCritic, PPOConfig
+from evolving_creatures.ppo import PPOConfig
 from evolving_creatures.sim import SUBSTEPS, BatchSim, rotate
+from evolving_creatures.training import Trainer
 
 DECISION_TIME = 0.02
 EPISODE_DECISIONS = 3000  # 60 s
@@ -34,6 +35,7 @@ START_ENERGY = 500.0
 EFFORT = 0.02  # W per newton of activated muscle
 INHERITED, BLANK = 2_000_000, 5_000_000
 EVALUATION_WORLDS = 64
+PHASE_0 = PPOConfig(horizon=24, lr=3e-4, noise_memory=0.0)  # settings of the published results
 # Contacts and constraints reserved per world, by (segments, relief).
 LIMITS = {
     (2, False): (16, 64), (6, False): (32, 128), (12, False): (48, 224),
@@ -48,6 +50,7 @@ class Env:
         body = BODIES[segments]
         model = build_model(segments, relief, senses=relief)
         self.sim = BatchSim(model, worlds, *LIMITS[segments, relief])
+        self.worlds, self.actions = worlds, self.sim.ctrl.shape[1]
         self.fixed_power = 0.2 * segments + 0.1 * body.muscle_count + 0.5 * body.brains
         self.relief = None
         if relief:
@@ -123,11 +126,14 @@ class Env:
             done |= s.qpos[:, :2].abs().amax(1) > RELIEF_HALF_SIZE - 1
         reward = torch.where(broken, 0.0, speed - 0.002 * power)
 
-        s.reset(done, self._starts())
+        self.position, self.fresh = position, torch.zeros_like(done)
+        return reward, done
+
+    def restart(self, done: torch.Tensor) -> None:
+        self.sim.reset(done, self._starts())
         self.energy.masked_fill_(done, START_ENERGY)
         self.age.masked_fill_(done, 0)
-        self.position, self.fresh = position, done
-        return reward, done.float()
+        self.fresh = done.clone()
 
 
 def body_depth(model: mujoco.MjModel) -> float:
@@ -145,43 +151,20 @@ def clock() -> float:
     return time.perf_counter()
 
 
-class Trainer:
-    def __init__(self, env: Env, brains: int):
-        self.env, self.config = env, PPOConfig()
-        obs, state = env.observe()
-        worlds, actions = env.sim.worlds, env.sim.ctrl.shape[1]
-        self.model = ActorCritic(obs.shape[1], state.shape[1], actions, brains).cuda()
-        self.ppo = PPO(self.model, self.config)
-        t = self.config.horizon
-        self.obs = torch.zeros(t, worlds, obs.shape[1], device="cuda")
-        self.states = torch.zeros(t + 1, worlds, state.shape[1], device="cuda")
-        self.actions = torch.zeros(t, worlds, actions, device="cuda")
-        self.rewards = torch.zeros(t, worlds, device="cuda")
-        self.dones = torch.zeros(t, worlds, device="cuda")
-
-    def iterate(self) -> tuple[float, float]:
-        """One rollout and one update; returns the seconds spent on each."""
-        start = clock()
-        std = self.model.log_std.detach().exp()
-        with torch.no_grad():
-            for t in range(self.config.horizon):
-                self.obs[t], self.states[t] = self.env.observe()
-                mean = self.model.act(self.obs[t])
-                self.actions[t] = mean + std * torch.randn_like(mean)
-                self.rewards[t], self.dones[t] = self.env.step(self.actions[t])
-            _, self.states[-1] = self.env.observe()
-        middle = clock()
-        self.model.obs_norm.update(self.obs)
-        self.model.state_norm.update(self.states)
-        self.ppo.update(self.obs, self.states, self.actions, self.rewards, self.dones)
-        return middle - start, clock() - middle
+def timed_iteration(trainer: Trainer) -> tuple[float, float]:
+    """One rollout and one update; returns the seconds spent on each."""
+    start = clock()
+    trainer.collect()
+    middle = clock()
+    trainer.learn()
+    return middle - start, clock() - middle
 
 
 def measure(segments: int, relief: bool, worlds: int, seconds: float, agitated: bool) -> dict:
     free = wp.get_device("cuda:0").free_memory
     start = clock()
     env = Env(segments, relief, worlds, agitated)
-    trainer = Trainer(env, BODIES[segments].brains)
+    trainer = Trainer(env, BODIES[segments].brains, PHASE_0)
     trainer.iterate()
     setup = clock() - start
     trainer.iterate()
@@ -190,9 +173,9 @@ def measure(segments: int, relief: bool, worlds: int, seconds: float, agitated: 
     rollout = update = 0.0
     iterations = 0
     while rollout + update < seconds:
-        r, u = trainer.iterate()
+        r, u = timed_iteration(trainer)
         rollout, update, iterations = rollout + r, update + u, iterations + 1
-    decisions = iterations * trainer.config.horizon * worlds
+    decisions = iterations * trainer.decisions
     saturated, unstable = env.saturated.item() / decisions, env.unstable.item()
 
     start = clock()
@@ -205,10 +188,10 @@ def measure(segments: int, relief: bool, worlds: int, seconds: float, agitated: 
     judge = Env(segments, relief, EVALUATION_WORLDS)
     with torch.no_grad():
         for _ in range(20):
-            judge.step(trainer.model.act(judge.observe()[0]))
+            judge.restart(judge.step(trainer.model.act(judge.observe()[0]))[1])
         start = clock()
         for _ in range(200):
-            judge.step(trainer.model.act(judge.observe()[0]))
+            judge.restart(judge.step(trainer.model.act(judge.observe()[0]))[1])
         evaluation = (clock() - start) / 200 * EPISODE_DECISIONS
 
     rate = decisions / (rollout + update)
