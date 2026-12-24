@@ -13,7 +13,7 @@ from evolving_creatures.recording import Replay
 
 pytestmark = pytest.mark.skipif(not torch.cuda.is_available(), reason="needs an NVIDIA GPU")
 
-TINY = Settings(children=3, blank_life=200_000, inherited_life=100_000)
+TINY = Settings(children=3, together=1, blank_life=200_000, inherited_life=100_000)
 
 
 def test_a_run_can_be_interrupted_and_resumed(tmp_path, monkeypatch):
