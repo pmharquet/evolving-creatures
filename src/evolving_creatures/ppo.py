@@ -1,0 +1,140 @@
+"""PPO with a small actor and a larger critic that sees privileged state."""
+
+from dataclasses import dataclass
+
+import torch
+from torch import nn
+
+BASE_NEURONS = 16
+NEURONS_PER_BRAIN = 32
+
+
+@dataclass(frozen=True)
+class PPOConfig:
+    horizon: int = 24
+    epochs: int = 4
+    minibatches: int = 4
+    gamma: float = 0.99
+    lam: float = 0.95
+    clip: float = 0.2
+    entropy: float = 0.003
+    value_coef: float = 0.5
+    lr: float = 3e-4
+    max_grad_norm: float = 1.0
+
+
+class RunningNorm(nn.Module):
+    """Normalizes inputs with a running mean and variance."""
+
+    def __init__(self, size: int):
+        super().__init__()
+        self.register_buffer("mean", torch.zeros(size))
+        self.register_buffer("var", torch.ones(size))
+        self.register_buffer("count", torch.tensor(1e-4))
+
+    @torch.no_grad()
+    def update(self, x: torch.Tensor) -> None:
+        x = x.reshape(-1, x.shape[-1])
+        var, mean = torch.var_mean(x, dim=0, correction=0)
+        total = self.count + x.shape[0]
+        delta = mean - self.mean
+        spread = delta.square() * self.count * x.shape[0] / total
+        self.var.copy_((self.var * self.count + var * x.shape[0] + spread) / total)
+        self.mean.add_(delta * x.shape[0] / total)
+        self.count.copy_(total)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return ((x - self.mean) / (self.var + 1e-5).sqrt()).clamp(-10, 10)
+
+
+def mlp(inputs: int, hidden: int, outputs: int) -> nn.Sequential:
+    return nn.Sequential(
+        nn.Linear(inputs, hidden), nn.Tanh(),
+        nn.Linear(hidden, hidden), nn.Tanh(),
+        nn.Linear(hidden, outputs),
+    )  # fmt: skip
+
+
+class ActorCritic(nn.Module):
+    """The creature keeps the actor; the critic only exists during training."""
+
+    def __init__(self, obs: int, state: int, actions: int, brains: int, critic_hidden: int = 128):
+        super().__init__()
+        self.obs_norm = RunningNorm(obs)
+        self.state_norm = RunningNorm(state)
+        self.actor = mlp(obs, BASE_NEURONS + NEURONS_PER_BRAIN * brains, actions)
+        self.critic = mlp(state, critic_hidden, 1)
+        self.log_std = nn.Parameter(torch.full((actions,), -0.5))
+        with torch.no_grad():
+            self.actor[-1].weight.mul_(0.01)
+            self.actor[-1].bias.zero_()
+
+    def act(self, obs: torch.Tensor) -> torch.Tensor:
+        return self.actor(self.obs_norm(obs))
+
+    def value(self, state: torch.Tensor) -> torch.Tensor:
+        return self.critic(self.state_norm(state)).squeeze(-1)
+
+    def log_prob(self, mean: torch.Tensor, action: torch.Tensor) -> torch.Tensor:
+        z = (action - mean) * torch.exp(-self.log_std)
+        return (-0.5 * (z.square() + 1.8378770664093453) - self.log_std).sum(-1)
+
+
+def gae(
+    rewards: torch.Tensor, values: torch.Tensor, dones: torch.Tensor, gamma: float, lam: float
+) -> torch.Tensor:
+    """Advantages for (time, world) rollouts; `values` holds one extra bootstrap row."""
+    advantages = torch.zeros_like(rewards)
+    running = torch.zeros_like(rewards[0])
+    for t in reversed(range(rewards.shape[0])):
+        alive = 1.0 - dones[t]
+        delta = rewards[t] + gamma * values[t + 1] * alive - values[t]
+        running = delta + gamma * lam * alive * running
+        advantages[t] = running
+    return advantages
+
+
+class PPO:
+    def __init__(self, model: ActorCritic, config: PPOConfig):
+        self.model = model
+        self.config = config
+        fused = next(model.parameters()).is_cuda
+        self.optimizer = torch.optim.Adam(model.parameters(), lr=config.lr, fused=fused)
+
+    def update(
+        self,
+        obs: torch.Tensor,
+        states: torch.Tensor,
+        actions: torch.Tensor,
+        rewards: torch.Tensor,
+        dones: torch.Tensor,
+    ) -> None:
+        """One PPO update. `states` holds one more row than the other tensors."""
+        cfg, model = self.config, self.model
+        with torch.no_grad():
+            values = model.value(states)
+            advantages = gae(rewards, values, dones, cfg.gamma, cfg.lam).flatten()
+            returns = advantages + values[:-1].flatten()
+            obs, states = obs.flatten(0, 1), states[:-1].flatten(0, 1)
+            actions = actions.flatten(0, 1)
+            old_log_prob = model.log_prob(model.act(obs), actions)
+
+        size = obs.shape[0] // cfg.minibatches
+        for _ in range(cfg.epochs):
+            order = torch.randperm(obs.shape[0], device=obs.device)
+            for k in range(cfg.minibatches):
+                idx = order[k * size : (k + 1) * size]
+                adv = advantages[idx]
+                adv = (adv - adv.mean()) / (adv.std() + 1e-8)
+                ratio = (
+                    model.log_prob(model.act(obs[idx]), actions[idx]) - old_log_prob[idx]
+                ).exp()
+                policy_loss = -torch.min(
+                    ratio * adv, ratio.clamp(1 - cfg.clip, 1 + cfg.clip) * adv
+                ).mean()
+                value_loss = (model.value(states[idx]) - returns[idx]).square().mean()
+                loss = policy_loss + cfg.value_coef * value_loss - cfg.entropy * model.log_std.sum()
+                self.optimizer.zero_grad(set_to_none=True)
+                loss.backward()
+                nn.utils.clip_grad_norm_(model.parameters(), cfg.max_grad_norm)
+                self.optimizer.step()
