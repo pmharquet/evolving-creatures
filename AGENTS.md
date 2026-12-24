@@ -16,6 +16,12 @@ The agent maintains this list itself; it does not wait to be asked.
 
 How UI text and docs read. Write the English source.
 
+## Simulation and measurements
+
+- Cast eye rays with `GroundRays`, never with MuJoCo Warp's `rangefinder` on a heightfield. Why: the rangefinder took 28 of the 31 ms of a decision. (#1)
+- Make PyTorch use Warp's CUDA stream (as `BatchSim` does) before sharing arrays between them. Why: on separate streams they race and read half-written state. (#1)
+- Run one GPU speed measurement at a time, and check that learning and movement are real before trusting it. Why: parallel runs understated speed several times over, and a flat reward went unnoticed at first. (#1)
+
 ## Git workflow
 
 **Autonomy on an assigned task**: the agent carries the task through from start to finish without asking for intermediate confirmation. It does the following on its own, without waiting for approval:
