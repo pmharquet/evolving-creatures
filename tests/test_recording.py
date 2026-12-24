@@ -27,9 +27,9 @@ def test_other_files_are_refused(tmp_path):
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="needs an NVIDIA GPU")
 def test_frames_hold_what_the_simulator_reports():
-    from evolving_creatures.env import FlatGround
+    from evolving_creatures.env import World
 
-    env = FlatGround(ANCESTOR, worlds=3, seed=0)
+    env = World(ANCESTOR, worlds=3, seed=0)
     recorder = Recorder(env, decisions=2)
     for t in range(2):
         env.step(torch.full((3, 1), 3.0, device="cuda"))

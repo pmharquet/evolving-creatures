@@ -9,7 +9,7 @@ import torch
 from .brain import Brain
 from .genome import Genome
 from .recording import make_replay
-from .training import EVALUATION_SEED, Score, evaluate, live
+from .training import EVALUATION_SEED, Score, courses, evaluate, live
 
 # A record is only trusted if a five times finer physics confirms it.
 FINE_STEP = 0.001
@@ -30,6 +30,7 @@ class Order:
     seed: int
     course: int  # shared by a whole generation
     to_beat: float = float("inf")  # best score of its species
+    kinds: tuple[str, ...] = ()  # blocks of the courses; none for endless flat ground
     afresh: int = 0  # decisions of a second life, from scratch; the better one is kept
 
 
@@ -45,12 +46,12 @@ def rear(order: Order) -> Outcome:
     genome, training = order.genome, 0.0
     parent = Brain.load(order.parent) if order.parent else None
     lives = [(parent, order.decisions)] + [(None, order.afresh)] * (order.afresh > 0)
-    ends = []
+    course, ends = EVALUATION_SEED + order.course, []
     for teacher, decisions in lives:
         born = time.perf_counter()
-        brain = live(genome, decisions, order.seed, teacher)
+        brain = live(genome, decisions, order.seed, teacher, kinds=order.kinds)
         training += time.perf_counter() - born
-        ends.append((evaluate(genome, brain, EVALUATION_SEED + order.course), brain))
+        ends.append((evaluate(genome, brain, course, kinds=order.kinds), brain))
     score, brain = max(ends, key=lambda end: (not end[0].broken, end[0].distance))
     details = {
         "lives": [None if s.broken else round(s.distance, 2) for s, _ in ends],
@@ -78,21 +79,29 @@ def _suspicion(genome: Genome, brain: Brain, score: Score, order: Order) -> str 
     if score.distance > order.to_beat:
         coarse = score.traces[FINE_DECISIONS - 1].median().item()
         seed = EVALUATION_SEED + order.course
-        fine = evaluate(genome, brain, seed, decisions=FINE_DECISIONS, step=FINE_STEP).distance
+        fine = evaluate(
+            genome, brain, seed, decisions=FINE_DECISIONS, step=FINE_STEP, kinds=order.kinds
+        ).distance
         if fine < FINE_SHARE * coarse and coarse > NOTICEABLE:
             return f"finer physics disagrees: {fine:.2f} m instead of {coarse:.2f} m in 20 s"
     return None
 
 
-def film(genome: Genome, brain: Path, course: int, output: Path) -> None:
+def film(
+    genome: Genome, brain: Path, course: int, output: Path, kinds: tuple[str, ...] = ()
+) -> None:
     """Save the run whose distance is the creature's score."""
     seed = EVALUATION_SEED + course
-    score = evaluate(genome, Brain.load(brain), seed, record=True)
-    save_median(genome, score, seed, output)
+    score = evaluate(genome, Brain.load(brain), seed, record=True, kinds=kinds)
+    save_median(genome, score, seed, output, kinds)
 
 
-def save_median(genome: Genome, score: Score, seed: int, output: Path) -> None:
+def save_median(
+    genome: Genome, score: Score, seed: int, output: Path, kinds: tuple[str, ...] = ()
+) -> None:
     run = score.median_run
     frames = score.frames[: score.lengths[run], run].cpu().numpy()
     shown = {"distance": score.distance, "runs": len(score.distances)}
-    make_replay(genome, frames, seed, shown).save(output)
+    # Evaluation runs one creature on each course.
+    course = courses(seed, kinds)[run] if kinds else None
+    make_replay(genome, frames, seed, shown, course).save(output)

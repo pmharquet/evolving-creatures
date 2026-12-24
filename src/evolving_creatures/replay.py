@@ -32,7 +32,7 @@ def replay(
         senses = np.concatenate(
             [data.qpos[7:], data.qvel[6:], data.act, data.actuator_length, share]
         )
-        action = network.act(torch.tensor(senses, dtype=torch.float32)[None])[0]
+        action = network.act(torch.tensor(senses, dtype=torch.float32)[None])[0][0]
         data.ctrl[:] = torch.sigmoid(action + RESTING_ACTION).numpy()
         mujoco.mj_step(model, data, round(DECISION_TIME / step))
         work = np.maximum(data.actuator_force * data.actuator_velocity, 0).sum()

@@ -15,12 +15,12 @@ from evolving_creatures.training import Score
 def test_the_better_of_two_lives_is_kept(tmp_path, monkeypatch, inherited, blank, kept):
     saved, reached = [], {"inherited": inherited, "blank": blank}
 
-    def live(genome, decisions, seed, parent):
+    def live(genome, decisions, seed, parent, kinds):
         name = "inherited" if parent else "blank"
         assert decisions == {"inherited": 20, "blank": 50}[name]
         return SimpleNamespace(name=name, save=lambda path: saved.append(name))
 
-    def evaluate(genome, brain, seed):
+    def evaluate(genome, brain, seed, kinds):
         traces = torch.full((life.FINE_DECISIONS, 4), reached[brain.name])
         lengths = torch.full((4,), life.FINE_DECISIONS)
         return Score(traces, lengths, torch.ones(4), 0)

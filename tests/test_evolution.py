@@ -9,6 +9,7 @@ from creatures import ANCESTOR
 from evolving_creatures import evolution, life
 from evolving_creatures.archive import Archive
 from evolving_creatures.brain import Brain
+from evolving_creatures.course import COLUMNS, ROWS
 from evolving_creatures.evolution import Evolution, Settings
 from evolving_creatures.recording import Replay
 
@@ -45,6 +46,7 @@ def test_a_run_can_be_interrupted_and_resumed(tmp_path, monkeypatch):
             if creature.alive:
                 assert Brain.load(archive.brain_path(creature.id)).wiring.outputs
         shown = Replay.load(archive.replay_path(history[-1]["champion"]))
+        assert shown.heights.shape == (ROWS, COLUMNS) and shown.water.shape == (COLUMNS,)
         assert shown.header["score"]["distance"] == pytest.approx(history[-1]["best"], abs=0.02)
 
     with Archive(tmp_path) as archive:

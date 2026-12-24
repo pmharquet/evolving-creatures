@@ -21,6 +21,7 @@ import numpy as np
 import warp as wp
 
 from .archive import Archive, Creature
+from .course import KINDS
 from .genome import Genome
 from .life import Order, Outcome, film, rear
 from .mutation import mutate
@@ -37,15 +38,17 @@ class Settings:
     blank_life: int = 5_000_000  # decisions
     inherited_life: int = 2_000_000
     inherit: bool = True
+    kinds: tuple[str, ...] = KINDS  # blocks of the courses; none for endless flat ground
 
 
 class Evolution:
     def __init__(self, archive: Archive, ancestor: Genome, settings: Settings):
-        saved = archive.get("settings")
+        chosen = json.loads(json.dumps(asdict(settings)))  # as the archive gives it back
+        saved = archive.get("settings", chosen)
         # The number of children reared together depends on the machine, not on the experiment.
-        if saved and saved | {"together": settings.together} != asdict(settings):
+        if saved | {"together": settings.together} != chosen:
             raise SystemExit(f"{archive.folder} was started with other settings: {saved}")
-        archive.put("settings", asdict(settings))
+        archive.put("settings", chosen)
         self.archive, self.ancestor, self.settings = archive, ancestor, settings
         self.ecosystem = Ecosystem(archive)
         self.pool: ProcessPoolExecutor | None = None
@@ -95,6 +98,7 @@ class Evolution:
             decisions=settings.blank_life,
             seed=settings.seed * 1_000_000 + number,
             course=generation,
+            kinds=settings.kinds,
         )
         if generation == 0:
             return order, []
@@ -133,7 +137,8 @@ class Evolution:
             best = max(members, key=lambda c: c.score)
             path = self.archive.replay_path(best.id)
             if not path.exists():
-                film(best.genome, self.archive.brain_path(best.id), best.genome.generation, path)
+                brain, course = self.archive.brain_path(best.id), best.genome.generation
+                film(best.genome, brain, course, path, self.settings.kinds)
 
     def summary(self, generation: int) -> dict:
         population = self.archive.population()
@@ -170,13 +175,19 @@ def main() -> None:
     parser.add_argument("--together", type=int, default=Settings.together)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--blank", action="store_true", help="train every child from scratch")
+    parser.add_argument(
+        "--ground", nargs="+", choices=("endless", *KINDS), default=KINDS, metavar="KIND",
+        help=f"blocks the courses are made of ({', '.join(KINDS)}), or endless for a flat plane",
+    )  # fmt: skip
     args = parser.parse_args()
     _quiet()
+    kinds = tuple(kind for kind in args.ground if kind != "endless")
     settings = Settings(
         seed=args.seed,
         children=args.children,
         together=args.together,
         inherit=not args.blank,
+        kinds=kinds,
     )
     with Archive(args.folder) as archive:
         evolution = Evolution(archive, Genome.load(args.ancestor), settings)
