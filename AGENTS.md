@@ -16,6 +16,12 @@ The agent maintains this list itself; it does not wait to be asked.
 
 How UI text and docs read. Write the English source.
 
+## Discovery
+
+- Shape the world and what creatures can sense, never the creatures: no rule may favor a body plan or a gait. Why: the goal is to discover varied species, not to design them. (#6)
+- When something goes wrong, look for the cause it shares with earlier fixes and remove those fixes, rather than add one more rule. Why: forced symmetry led to mirrored brains, which then cut the brain of every lopsided child in half, and asymmetry looked useless. (#6)
+- Before calling a kind of body bad, check that its brain was inherited whole: a creature must do as well untrained as the one it copies. Why: a champion fell from 5.58 to 0.41 m when only the mirroring of its brain was dropped. (#6)
+
 ## Simulation and measurements
 
 - Cast eye rays with `GroundRays`, never with MuJoCo Warp's `rangefinder` on a heightfield. Why: the rangefinder took 28 of the 31 ms of a decision. (#1)
