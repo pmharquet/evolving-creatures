@@ -7,7 +7,17 @@ reinforcement learning, on a procedural course, on a single RTX 5080.
 - **Archive**: SQLite for lineages, binary files for weights and replays.
 - **Viewer** (Rust, Bevy): replays recorded motion, separate from training.
 
-Work advances in phases, each closed by a measurable criterion. Current phase:
-**0, measuring training speed**.
+Work advances in phases, each closed by a measurable criterion. Phase 0, measuring training
+speed, is done: see [the results](docs/phase-0.md).
+
+## Setup
+
+Needs an NVIDIA GPU with driver R580 or newer, and [uv](https://docs.astral.sh/uv/).
+
+```sh
+uv sync
+uv run pytest
+uv run ruff check .
+```
 
 Contribution rules are in [AGENTS.md](AGENTS.md).
