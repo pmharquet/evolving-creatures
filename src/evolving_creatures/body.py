@@ -5,7 +5,7 @@ import math
 import mujoco
 import numpy as np
 
-from .genome import Attachment, Genome, Muscle, Segment
+from .genome import Attachment, Genome, InvalidGenome, Muscle, Segment
 
 # Rolling resistance (condim 6 and the last two frictions) matters: without it, a straight
 # body pushed once rolls like a log for the whole 60 s, for free.
@@ -65,10 +65,18 @@ def build_model(genome: Genome, ground: str = GROUND, step: float = PHYSICS_STEP
                 f'stiffness="{j.spring}" damping="0.05" armature="0.002"/>'
             )
         inner = "".join(body_xml(child) for child in children.get(segment.id, []))
+        capsule = f'<geom name="{{}}" type="capsule" size="{segment.radius}" mass="{{}}" {{}}/>'
+        trim = _shared_joint(segment, children[segment.parent], by_id)
+        whole = f'fromto="0 0 0 {segment.length} 0 0"'
+        geoms = capsule.format(segment.id, segment.mass, whole)
+        if trim:
+            whole += ' contype="0" conaffinity="0"'
+            geoms = capsule.format(segment.id, segment.mass, whole)
+            geoms += capsule.format(
+                f"{segment.id}:touch", 0, f'fromto="{trim} 0 0 {segment.length} 0 0"'
+            )
         return (
-            f'<body name="{segment.id}" {placement}>{joint}'
-            f'<geom name="{segment.id}" type="capsule" size="{segment.radius}" '
-            f'mass="{segment.mass}" fromto="0 0 0 {segment.length} 0 0"/>'
+            f'<body name="{segment.id}" {placement}>{joint}{geoms}'
             f"{''.join(extras[segment.id])}{inner}</body>"
         )
 
@@ -82,6 +90,60 @@ def build_model(genome: Genome, ground: str = GROUND, step: float = PHYSICS_STEP
     return model
 
 
+def _shared_joint(segment: Segment, siblings: list[Segment], by_id: dict[str, Segment]) -> float:
+    """Length of a limb that cannot touch anything, next to a joint it shares with another.
+
+    Limbs that start from the same point always overlap there. Without this, the simulator
+    would push them apart forever. Their parent still covers the spot.
+    """
+    trim = 0.0
+    for other in siblings:
+        if other is segment:
+            continue
+        reach = segment.radius + other.radius
+        if by_id[segment.parent].length * abs(segment.joint.at - other.joint.at) < reach:
+            trim = max(trim, min(reach, segment.length / 2))
+    return trim
+
+
+def check_body(genome: Genome) -> None:
+    """Refuse bodies whose segments pass through each other.
+
+    The simulator lets a child overlap its parent, since they always touch at their joint, so
+    a limb that folds back into its parent has to be caught here.
+    """
+    by_id = {s.id: s for s in genome.segments}
+    for segment in genome.segments[1:]:
+        parent, joint = by_id[segment.parent], segment.joint
+        thickness = parent.radius + segment.radius
+        beyond_joint = np.linspace(1.5 * thickness, max(1.5 * thickness, segment.length), 8)
+        rest = np.array(joint.direction) / np.linalg.norm(joint.direction)
+        for angle in np.radians(np.linspace(joint.min, joint.max, 13)):
+            points = parent.length * joint.at * np.array([1.0, 0, 0]) + np.outer(
+                beyond_joint, _rotate(rest, np.array(joint.axis, float), angle)
+            )
+            along = np.clip(points[:, 0], 0, parent.length)
+            gap = np.hypot(np.hypot(points[:, 0] - along, points[:, 1]), points[:, 2])
+            if (gap < 0.8 * thickness).any():
+                raise InvalidGenome(f"{genome.id}: {segment.id} folds into its parent")
+
+    model = build_model(genome, ground="")
+    data = mujoco.MjData(model)
+    mujoco.mj_forward(model, data)
+    if any(contact.dist < 0 for contact in data.contact):
+        raise InvalidGenome(f"{genome.id}: segments overlap at rest")
+
+
+def _rotate(vector: np.ndarray, axis: np.ndarray, angle: float) -> np.ndarray:
+    axis = axis / np.linalg.norm(axis)
+    aside = np.cross(axis, vector)
+    return (
+        vector * np.cos(angle)
+        + aside * np.sin(angle)
+        + axis * (axis @ vector) * (1 - np.cos(angle))
+    )
+
+
 def start_height(model: mujoco.MjModel) -> float:
     """Height of the root that leaves the lowest segment just above flat ground, at rest."""
     data = mujoco.MjData(model)
@@ -90,6 +152,21 @@ def start_height(model: mujoco.MjModel) -> float:
     radius, half = model.geom_size[capsules, 0], model.geom_size[capsules, 1]
     lowest = data.geom_xpos[capsules, 2] - abs(data.geom_xmat[capsules, 8]) * half - radius
     return START_GAP - float(lowest.min())
+
+
+def rest_frames(genome: Genome) -> dict[str, tuple[np.ndarray, np.ndarray]]:
+    """Origin and orientation of each segment at rest, the root's joint being at zero."""
+    heading, by_id = math.radians(genome.heading), {s.id: s for s in genome.segments}
+    cos, sin = math.cos(heading), math.sin(heading)
+    root = np.array([[cos, -sin, 0], [sin, cos, 0], [0, 0, 1]])
+    frames = {genome.segments[0].id: (np.zeros(3), root)}
+    for segment in genome.segments[1:]:
+        origin, frame = frames[segment.parent]
+        turn = np.zeros(9)
+        mujoco.mju_quat2Mat(turn, _turn_x_to(np.array(segment.joint.direction, float)))
+        hinge = origin + frame[:, 0] * by_id[segment.parent].length * segment.joint.at
+        frames[segment.id] = hinge, frame @ turn.reshape(3, 3)
+    return frames
 
 
 def surface_point(segment: Segment, point: Attachment) -> tuple[float, float, float]:
