@@ -7,15 +7,7 @@ import numpy as np
 import pytest
 import torch
 
-from evolving_creatures.genome import (
-    Attachment,
-    Brain,
-    Genome,
-    Joint,
-    Muscle,
-    Reserve,
-    Segment,
-)
+from creatures import ANCESTOR, BRANCHED
 from evolving_creatures.recording import Recorder, make_replay
 
 ROOT = Path(__file__).parent.parent
@@ -23,33 +15,12 @@ VIEWERS = [p for p in (ROOT / "viewer" / "target").glob("*/viewer*") if p.suffix
 DECISIONS = 300
 
 
-def branched() -> Genome:
-    """Different lengths, joints in several directions, muscles out of segment order."""
-    return Genome(
-        "branched",
-        (
-            Segment("trunk", 0.5, 0.05),
-            Segment("left", 0.3, 0.03, "trunk", Joint((1, 0, 0), (0, 1, -0.5), at=0.2)),
-            Segment("right", 0.25, 0.04, "trunk", Joint((1, 0, 0), (0, -1, -0.5), at=0.8)),
-            Segment("foot", 0.2, 0.03, "left", Joint((0, 1, 0), (0.3, 0, -1))),
-        ),
-        (
-            Muscle("m2", Attachment("left", 0.5, 180), Attachment("foot", 0.5, 90), 60.0),
-            Reserve("r", Attachment("trunk", 0.5)),
-            Muscle("m1", Attachment("trunk", 0.8, 0), Attachment("right", 0.6, 0), 120.0),
-            Brain("b", Attachment("trunk", 0.1)),
-        ),
-        heading=30.0,
-    )
-
-
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="needs an NVIDIA GPU")
 @pytest.mark.skipif(not VIEWERS, reason="build the viewer first: cargo build in viewer/")
-@pytest.mark.parametrize("body", ["ancestor", "branched"])
-def test_the_viewer_draws_what_was_simulated(body, tmp_path):
+@pytest.mark.parametrize("genome", [ANCESTOR, BRANCHED], ids=lambda g: g.id)
+def test_the_viewer_draws_what_was_simulated(genome, tmp_path):
     from evolving_creatures.env import FlatGround
 
-    genome = branched() if body == "branched" else Genome.load(ROOT / "creatures/ancestor.json")
     env = FlatGround(genome, worlds=2, seed=1)
     recorder, simulated = Recorder(env, DECISIONS), []
     bodies = [env.model.body(s.id).id for s in genome.segments]

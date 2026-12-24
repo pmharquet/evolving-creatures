@@ -4,11 +4,11 @@ import math
 
 import torch
 
-from .body import CONTACT_ROWS, build_model, start_height
+from .body import CONTACT_ROWS, PHYSICS_STEP, build_model, start_height
+from .brain import Wiring
 from .genome import Genome
-from .sim import BatchSim
+from .sim import DECISION_TIME, BatchSim
 
-DECISION_TIME = 0.02
 EPISODE_DECISIONS = 3000  # 60 s
 EFFORT = 0.02  # W per newton of activated muscle
 ENERGY_PENALTY = 0.0001  # reward lost per watt, against 1 per m/s
@@ -18,8 +18,8 @@ RESTING_ACTION = -1.0  # shifts the network's zero towards relaxed muscles
 
 
 class FlatGround:
-    def __init__(self, genome: Genome, worlds: int, seed: int):
-        self.genome, self.model = genome, build_model(genome)
+    def __init__(self, genome: Genome, worlds: int, seed: int, step: float = PHYSICS_STEP):
+        self.genome, self.model = genome, build_model(genome, step=step)
         contacts = 8 + 4 * len(genome.segments)
         self.sim = BatchSim(self.model, worlds, contacts, CONTACT_ROWS * contacts + self.model.njnt)
         self.worlds, self.actions = worlds, self.model.nu
@@ -35,6 +35,7 @@ class FlatGround:
         self.unstable = torch.zeros((), dtype=torch.int64, device="cuda")
         self.speed = torch.zeros(worlds, device="cuda")
         self.power = torch.zeros(worlds, device="cuda")
+        self.broken = torch.zeros(worlds, dtype=torch.bool, device="cuda")
         self._start = torch.zeros(worlds, device="cuda")
         self._fresh = torch.ones(worlds, dtype=torch.bool, device="cuda")
         self.sim.reset(self._fresh, self._poses())
@@ -66,6 +67,18 @@ class FlatGround:
         age = self.age[:, None] / EPISODE_DECISIONS
         return obs, torch.cat([obs, s.qpos[:, 2:7], s.qvel[:, :6], age], dim=1)
 
+    @property
+    def wiring(self) -> Wiring:
+        """Names of everything `observe` returns, in the same order."""
+        joints = [self.model.joint(i).name for i in range(1, self.model.njnt)]
+        muscles = [m.id for m in self.genome.muscles]
+        senses = [f"{j}.angle" for j in joints] + [f"{j}.speed" for j in joints]
+        senses += [f"{m}.activation" for m in muscles] + [f"{m}.length" for m in muscles]
+        senses += ["energy"]
+        states = [*senses, *(f"root.{i}" for i in range(11)), "age"]
+        brains = [b.id for b in self.genome.brains]
+        return Wiring(tuple(senses), tuple(states), tuple(muscles), tuple(brains))
+
     def step(self, action: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         """Advance every world by one decision; returns rewards and ended episodes."""
         s = self.sim
@@ -84,6 +97,7 @@ class FlatGround:
         self.speed = (distance - self.distance) / DECISION_TIME
         broken = ~(torch.isfinite(s.qpos).all(1) & torch.isfinite(self.power))
         broken |= ~(self.speed.abs() < MAX_SPEED)
+        self.broken = broken
         self.unstable += broken.sum()
         self.distance = torch.where(broken, self.distance, distance)
         self.energy -= torch.where(broken, 0.0, self.power * DECISION_TIME)

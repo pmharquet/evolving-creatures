@@ -3,7 +3,7 @@ import numpy as np
 import pytest
 import torch
 
-from evolving_creatures.sim import SUBSTEPS, BatchSim, rotate
+from evolving_creatures.sim import BatchSim, rotate
 
 XML = """<mujoco>
   <option timestep="0.005" integrator="implicitfast"/>
@@ -37,7 +37,7 @@ def test_batch_follows_mujoco_and_resets_only_the_masked_world():
     sim.qvel[:] = torch.tensor(spin, device="cuda")
     for _ in range(10):
         sim.step()
-        mujoco.mj_step(model, data, SUBSTEPS)
+        mujoco.mj_step(model, data, sim.substeps)
     mujoco.mj_kinematics(model, data)
 
     np.testing.assert_allclose(sim.qpos[0].cpu(), data.qpos, atol=1e-3)

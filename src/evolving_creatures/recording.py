@@ -25,7 +25,7 @@ import numpy as np
 import torch
 
 from .body import surface_point
-from .genome import Genome, Muscle
+from .genome import Genome
 
 MAGIC = b"EVOPLAY1"
 FRAME_RATE = 50
@@ -86,10 +86,7 @@ def make_replay(genome: Genome, frames: np.ndarray, seed: int, score: dict) -> R
         return {"segment": order[end.segment], "position": list(point)}
 
     # Resolved here so that the viewer never has to know how bodies are built.
-    anchors = {
-        o.id: [anchor(e) for e in ((o.start, o.end) if isinstance(o, Muscle) else (o.on,))]
-        for o in genome.organs
-    }
+    anchors = {organ.id: [anchor(end) for end in organ.ends] for organ in genome.organs}
     header = {
         "genome": json.loads(genome.to_json()),
         "course_seed": seed,

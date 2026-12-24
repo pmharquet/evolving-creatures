@@ -5,7 +5,7 @@ import mujoco_warp as mjw
 import torch
 import warp as wp
 
-SUBSTEPS = 4  # 200 physics steps and 50 decisions per second
+DECISION_TIME = 0.02  # 50 decisions per second
 CAPACITY = (
     mjw.OverflowType.NEFC
     | mjw.OverflowType.BROADPHASE
@@ -29,6 +29,7 @@ class BatchSim:
         # Warp and PyTorch must queue work on the same CUDA stream, or they race.
         torch.cuda.set_stream(wp.stream_to_torch("cuda:0"))
         self.worlds = worlds
+        self.substeps = round(DECISION_TIME / model.opt.timestep)
         self.model = mjw.put_model(model)
         self.model.opt.warn_overflow = 0  # read from `overflow` instead of printed
         self.data = mjw.make_data(model, nworld=worlds, nconmax=contacts, njmax=constraints)
@@ -49,7 +50,7 @@ class BatchSim:
         self.overflow = wp.to_torch(d.overflow)
 
         with wp.ScopedCapture(device="cuda:0") as capture:
-            for _ in range(SUBSTEPS):
+            for _ in range(self.substeps):
                 mjw.step(self.model, self.data)
         self._graph = capture.graph
 

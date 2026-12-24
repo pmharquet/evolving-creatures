@@ -4,10 +4,13 @@ from dataclasses import dataclass
 
 import torch
 
-from .env import DECISION_TIME, EPISODE_DECISIONS, FlatGround
+from .body import PHYSICS_STEP
+from .brain import Brain, blank, inherit
+from .env import EPISODE_DECISIONS, FlatGround
 from .genome import Genome
 from .ppo import PPO, ActorCritic, PPOConfig
 from .recording import Recorder
+from .sim import DECISION_TIME
 
 WORLDS = 2048
 EVALUATION_WORLDS = 64
@@ -18,13 +21,10 @@ WINDOW = 250  # decisions; steady progress is judged over 5 s
 class Trainer:
     """Alternates rollouts and PPO updates on any environment with the same interface."""
 
-    def __init__(self, env, brains: int, config: PPOConfig | None = None):
-        self.env, self.config = env, config or PPOConfig()
+    def __init__(self, env, model: ActorCritic, config: PPOConfig | None = None):
+        self.env, self.config, self.model = env, config or PPOConfig(), model.cuda()
         obs, state = env.observe()
         t, worlds = self.config.horizon, env.worlds
-        self.model = ActorCritic(
-            obs.shape[1], state.shape[1], env.actions, brains, initial_std=self.config.initial_std
-        ).cuda()
         self.ppo = PPO(self.model, self.config)
         self.obs = torch.zeros(t, worlds, obs.shape[1], device="cuda")
         self.states = torch.zeros(t + 1, worlds, state.shape[1], device="cuda")
@@ -73,6 +73,7 @@ class Score:
     traces: torch.Tensor  # (decision, run) distance in meters, frozen when a run ends
     lengths: torch.Tensor  # decisions lived by each run
     energy: torch.Tensor  # joules spent by each run
+    broken: int = 0  # runs stopped because the physics broke down
     frames: torch.Tensor | None = None  # (decision, run, value), when recorded
 
     @property
@@ -105,37 +106,56 @@ class Score:
 
 @torch.no_grad()
 def evaluate(
-    genome: Genome, model: ActorCritic, seed: int = EVALUATION_SEED, record: bool = False
+    genome: Genome,
+    brain: Brain,
+    seed: int = EVALUATION_SEED,
+    record: bool = False,
+    decisions: int = EPISODE_DECISIONS,
+    step: float = PHYSICS_STEP,
 ) -> Score:
-    env = FlatGround(genome, EVALUATION_WORLDS, seed)
+    model = brain.model().cuda()
+    env = FlatGround(genome, EVALUATION_WORLDS, seed, step)
     alive = torch.ones(env.worlds, dtype=torch.bool, device="cuda")
     lengths = torch.zeros(env.worlds, dtype=torch.int64, device="cuda")
     distance = torch.zeros(env.worlds, device="cuda")
-    traces = torch.zeros(EPISODE_DECISIONS, env.worlds, device="cuda")
+    traces = torch.zeros(decisions, env.worlds, device="cuda")
     spent = torch.zeros(env.worlds, device="cuda")
-    recorder = Recorder(env, EPISODE_DECISIONS) if record else None
-    for t in range(EPISODE_DECISIONS):
+    broken = torch.zeros(env.worlds, dtype=torch.bool, device="cuda")
+    recorder = Recorder(env, decisions) if record else None
+    for t in range(decisions):
         _, done = env.step(model.act(env.observe()[0]))
         if recorder:
             recorder.capture(t)
         distance = torch.where(alive, env.distance, distance)
         spent += torch.where(alive, env.power * DECISION_TIME, 0.0)
         lengths += alive
+        broken |= alive & env.broken
         alive &= ~done
         traces[t] = distance
-    return Score(traces, lengths, spent, recorder.frames if recorder else None)
+        if t % WINDOW == WINDOW - 1 and not alive.any():
+            traces[t:] = distance
+            break
+    frames = recorder.frames if recorder else None
+    return Score(traces, lengths, spent, int(broken.sum()), frames)
 
 
 def live(
-    genome: Genome, decisions: int, seed: int, config: PPOConfig | None = None, report=None
-) -> ActorCritic:
-    """Train a blank brain for one life."""
+    genome: Genome,
+    decisions: int,
+    seed: int,
+    parent: Brain | None = None,
+    config: PPOConfig | None = None,
+    report=None,
+) -> Brain:
+    """Train for one life, from the parent's brain or from a blank one."""
     torch.manual_seed(seed)
     env = FlatGround(genome, WORLDS, seed)
     env.scatter()
-    trainer = Trainer(env, genome.brains, config)
+    config = config or PPOConfig()
+    model = inherit(parent, env.wiring) if parent else blank(env.wiring, config.initial_std)
+    trainer = Trainer(env, model, config)
     for i in range(max(1, decisions // trainer.decisions)):
         trainer.iterate()
         if report:
             report(i, trainer)
-    return trainer.model
+    return Brain.of(trainer.model, env.wiring)

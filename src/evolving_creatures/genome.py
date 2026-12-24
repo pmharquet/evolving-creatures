@@ -74,6 +74,10 @@ class Muscle:
     type: str = field(default="muscle", init=False)
 
     @property
+    def ends(self) -> tuple[Attachment, ...]:
+        return (self.start, self.end)
+
+    @property
     def mass(self) -> float:
         return 0.001 * self.force
 
@@ -83,22 +87,30 @@ class Muscle:
 
 
 @dataclass(frozen=True)
-class Brain:
-    """32 more neurons in each hidden layer."""
+class _Fixed:
+    """An organ attached at a single point."""
 
     id: str
     on: Attachment
+
+    @property
+    def ends(self) -> tuple[Attachment, ...]:
+        return (self.on,)
+
+
+@dataclass(frozen=True)
+class Brain(_Fixed):
+    """32 more neurons in each hidden layer."""
+
     type: str = field(default="brain", init=False)
     mass: float = field(default=0.1, init=False)
     power: float = field(default=0.5, init=False)
 
 
 @dataclass(frozen=True)
-class Reserve:
+class Reserve(_Fixed):
     """500 J more."""
 
-    id: str
-    on: Attachment
     type: str = field(default="reserve", init=False)
     mass: float = field(default=0.3, init=False)
     power: float = field(default=0.0, init=False)
@@ -124,8 +136,8 @@ class Genome:
         return tuple(o for o in self.organs if isinstance(o, Muscle))
 
     @property
-    def brains(self) -> int:
-        return sum(isinstance(o, Brain) for o in self.organs)
+    def brains(self) -> tuple[Brain, ...]:
+        return tuple(o for o in self.organs if isinstance(o, Brain))
 
     @property
     def energy(self) -> float:
@@ -162,8 +174,7 @@ class Genome:
                 require(s.joint.spring >= 0, f"{s.id} has a negative spring")
             known.add(s.id)
         for organ in self.organs:
-            ends = (organ.start, organ.end) if isinstance(organ, Muscle) else (organ.on,)
-            for end in ends:
+            for end in organ.ends:
                 require(end.segment in known, f"{organ.id} is attached to nothing")
                 require(0 <= end.at <= 1, f"{organ.id} is attached outside its segment")
             if isinstance(organ, Muscle):
@@ -171,7 +182,7 @@ class Genome:
                 require(organ.force > 0, f"{organ.id} has no force")
         require(1 <= len(self.segments) <= MAX_SEGMENTS, "wrong number of segments")
         require(len(self.muscles) <= MAX_MUSCLES, "too many muscles")
-        require(self.brains <= MAX_BRAINS, "too many brains")
+        require(len(self.brains) <= MAX_BRAINS, "too many brains")
         require(self.mass <= MAX_MASS, "too heavy")
 
     def to_json(self) -> str:

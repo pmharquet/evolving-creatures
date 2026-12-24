@@ -33,7 +33,7 @@ class RunningNorm(nn.Module):
         super().__init__()
         self.register_buffer("mean", torch.zeros(size))
         self.register_buffer("var", torch.ones(size))
-        self.register_buffer("count", torch.tensor(1e-4))
+        self.register_buffer("count", torch.full((size,), 1e-4))  # per input: children gain some
 
     @torch.no_grad()
     def update(self, x: torch.Tensor) -> None:

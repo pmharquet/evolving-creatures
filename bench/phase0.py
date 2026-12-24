@@ -25,8 +25,8 @@ from bodies import (
 )
 
 from evolving_creatures.eyes import GroundRays
-from evolving_creatures.ppo import PPOConfig
-from evolving_creatures.sim import SUBSTEPS, BatchSim, rotate
+from evolving_creatures.ppo import ActorCritic, PPOConfig
+from evolving_creatures.sim import BatchSim, rotate
 from evolving_creatures.training import Trainer
 
 DECISION_TIME = 0.02
@@ -164,7 +164,9 @@ def measure(segments: int, relief: bool, worlds: int, seconds: float, agitated: 
     free = wp.get_device("cuda:0").free_memory
     start = clock()
     env = Env(segments, relief, worlds, agitated)
-    trainer = Trainer(env, BODIES[segments].brains, PHASE_0)
+    obs, state = env.observe()
+    brain = ActorCritic(obs.shape[1], state.shape[1], env.actions, BODIES[segments].brains)
+    trainer = Trainer(env, brain, PHASE_0)
     trainer.iterate()
     setup = clock() - start
     trainer.iterate()
@@ -181,7 +183,7 @@ def measure(segments: int, relief: bool, worlds: int, seconds: float, agitated: 
     start = clock()
     for _ in range(100):
         env.sim.step()
-    physics = 100 * SUBSTEPS * worlds / (clock() - start)
+    physics = 100 * env.sim.substeps * worlds / (clock() - start)
     memory = free - wp.get_device("cuda:0").free_memory
 
     # Evaluation runs far fewer worlds, but every decision of the 60 s.

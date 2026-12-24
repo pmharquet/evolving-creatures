@@ -45,7 +45,7 @@ def test_organs_change_energy_power_and_mass():
     assert (bare.energy, full.energy) == (500, 1000)
     assert full.power - bare.power == pytest.approx(0.5)
     assert full.mass - bare.mass == pytest.approx(0.4)
-    assert full.brains == 1
+    assert [b.id for b in full.brains] == ["b"]
 
 
 @pytest.mark.parametrize(
