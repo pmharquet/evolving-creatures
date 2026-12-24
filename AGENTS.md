@@ -24,6 +24,8 @@ How UI text and docs read. Write the English source.
 - Judge a gait or a body on the median of at least 64 starts, never on the best of a search. Why: a reflex picked among 2,048 showed 0.257 m/s, but 0.058 over 256 starts. (#2)
 - Replay any new gait with `replay` at a 1 ms step before trusting it. Why: creatures exploit physics flaws, and training runs a coarse 5 ms step. (#2)
 - Give every new ground rolling resistance, as `GROUND` does. Why: without it, a straight body pushed once rolls 60 m for free. (#2)
+- Get contacts with relief from `ReliefContacts`, never from MuJoCo Warp's heightfield. Why: its contacts are tilted even on level ground, and a gait lost two thirds of its speed there. (#6)
+- Compare any new ground, once level, with the plane: same contacts, same distance. Why: that is how the tilted contacts were found. (#6)
 - Keep `cone="elliptic"` in every physics model. Why: MuJoCo's default pyramid makes friction uneven by direction, and the first gait lived off that flaw. (#5)
 - House every organ that has a volume inside a segment (`housing.py`), and let evolution decide whether organs share one; only skin and fins stay outside. Why: the user wants organs in the body, not stuck on it. (#5)
 - After changing how brains learn, check on several mutated bodies that learning ends above the reflex it started from. Why: a fixed learning rate erased strong reflexes at the first update, unseen on the ancestor. (#5)
