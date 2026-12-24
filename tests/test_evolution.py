@@ -1,10 +1,11 @@
 import json
+from functools import partial
 
 import pytest
 import torch
 
 from creatures import ANCESTOR
-from evolving_creatures import evolution
+from evolving_creatures import evolution, life
 from evolving_creatures.archive import Archive
 from evolving_creatures.brain import Brain
 from evolving_creatures.evolution import Evolution, Settings
@@ -17,6 +18,8 @@ TINY = Settings(children=3, blank_life=200_000, inherited_life=100_000)
 
 def test_a_run_can_be_interrupted_and_resumed(tmp_path, monkeypatch):
     monkeypatch.setattr(evolution, "ANCESTORS", 2)
+    monkeypatch.setattr(life, "evaluate", partial(life.evaluate, decisions=250))
+    monkeypatch.setattr(life, "FINE_DECISIONS", 100)
     real, calls = evolution.rear, []
 
     def failing(order):
