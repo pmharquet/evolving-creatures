@@ -38,7 +38,7 @@ pub fn drawn_poses(replay: Replay) -> Vec<u8> {
             Part::Segment(i) => (0, *i),
             Part::Muscle { index, .. } => (1, *index),
             Part::Center => (2, 0),
-            Part::Plumb => (3, 0),
+            Part::Plumb | Part::Ray { .. } => (3, 0),
         });
         for (part, drawn) in parts {
             let drawn = back * drawn.affine();
@@ -53,7 +53,7 @@ pub fn drawn_poses(replay: Replay) -> Vec<u8> {
                     [(position - half).to_array(), (position + half).to_array()].concat()
                 }
                 Part::Center => position.to_array().to_vec(),
-                Part::Plumb => continue,
+                Part::Plumb | Part::Ray { .. } => continue,
             };
             output.extend(values.iter().flat_map(|v| v.to_le_bytes()));
         }

@@ -22,6 +22,7 @@ pub enum Live {
     Distance,
     Speed,
     Energy,
+    Ground,
     Clock,
     Pace,
     PlayButton,
@@ -116,7 +117,7 @@ pub fn spawn(mut commands: Commands, replay: Res<CurrentReplay>) {
     let card = Node {
         left: px(16),
         top: px(16),
-        width: px(270),
+        width: px(290),
         padding: UiRect::all(px(16)),
         flex_direction: FlexDirection::Column,
         row_gap: px(6),
@@ -144,6 +145,9 @@ pub fn spawn(mut commands: Commands, replay: Res<CurrentReplay>) {
         line("Weight", format!("{:.2} kg", header.mass), None);
         line("Distance", String::new(), Some(Live::Distance));
         line("Speed", String::new(), Some(Live::Speed));
+        if replay.0.course.is_some() {
+            line("Ground", String::new(), Some(Live::Ground));
+        }
         line("Energy", String::new(), Some(Live::Energy));
         gauge(card, Bar::Energy, 6.0);
 
@@ -307,6 +311,9 @@ pub fn update(
                 format!("{:.2} m/s", speed(&replay.pose(playback.position - 50.0), pose, &playback))
             }
             Live::Energy => format!("{:.0} of {:.0} J", pose.energy.max(0.0), replay.header.energy),
+            Live::Ground => {
+                replay.course.as_ref().map_or("", |c| c.kind(pose.center.x)).to_string()
+            }
             Live::Clock => format!("{:.2} / {:.1} s", playback.seconds(), playback.duration()),
             Live::Pace => format!("x{}", playback.speed()),
             Live::PlayButton => if playback.playing { "Pause" } else { "Play" }.into(),

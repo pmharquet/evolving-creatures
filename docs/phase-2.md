@@ -20,7 +20,8 @@ were swapped.
 ## Replay files
 
 One run per file, 229 KB for 60 s of the ancestor. A JSON header holds the genome, the course
-seed, the score, where each organ sits and how much room it takes. Then comes one block of 32-bit numbers per frame:
+seed, the score, where each organ sits and how much room it takes. Since phase 4, the heights
+and the water of the course follow. Then comes one block of 32-bit numbers per frame:
 segment positions and orientations, muscle activations, energy, center of mass. The exact
 layout is described in `recording.py`.
 
@@ -38,7 +39,9 @@ Training writes the median run of the 64, the one whose distance is the score, t
 
 - Gray checkerboard with 50 cm squares, pale horizon, soft shadows.
 - Translucent flesh over blue bones. Muscles go from blue at rest to red at full effort.
-- Organs inside the flesh, each taking the room it really has: brain in pink, reserve in yellow.
+- Organs inside the flesh, each taking the room it really has: brain in pink, reserve in yellow,
+  memory in purple, ear in orange, float in red. Eyes show their rays, orange on the ground and
+  blue on water. Fins are blades, skin a thin sleeve.
 - A black dot at the center of mass, and a ring on the ground right below it.
 - Score, weight, distance, speed over the last second, energy left, organs of each kind. Dots
   show how hard each muscle pulls.
@@ -46,5 +49,4 @@ Training writes the median run of the 64, the one whose distance is the score, t
 ## Left for later phases
 
 Lineages side by side, the evolutionary tree and opening a creature with a click need an
-archive to read, which phase 5 creates. Eye rays, floats and uneven ground come with phases 3
-and 4.
+archive to read, which phase 5 creates.

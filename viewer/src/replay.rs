@@ -7,7 +7,10 @@ use std::{collections::HashMap, fmt, fs, path::Path};
 use bevy::math::{Quat, Vec3};
 use serde::Deserialize;
 
-const MAGIC: &[u8; 8] = b"EVOPLAY1";
+use crate::course::{Course, Layout};
+
+pub const RAYS: usize = 8;
+const MAGIC: &[u8; 8] = b"EVOPLAY2";
 
 #[derive(Debug, Deserialize)]
 pub struct Header {
@@ -17,6 +20,10 @@ pub struct Header {
     pub energy: f32,
     /// Where each organ sits, by organ id: two points for a muscle, one for the others.
     pub anchors: HashMap<String, Vec<Anchor>>,
+    /// Directions of the rays of each eye, seen from the segment that carries it.
+    pub rays: HashMap<String, Vec<[f32; 3]>>,
+    /// None on endless flat ground.
+    pub course: Option<Layout>,
     /// Length of the slice that each inner organ fills in its segment, by organ id.
     #[serde(default)]
     pub rooms: HashMap<String, f32>,
@@ -65,11 +72,14 @@ pub struct Pose {
     pub activations: Vec<f32>,
     pub energy: f32,
     pub center: Vec3,
+    /// For each ray of each eye, how far it goes and whether it ends on water.
+    pub sights: Vec<(f32, bool)>,
 }
 
 #[derive(Debug)]
 pub struct Replay {
     pub header: Header,
+    pub course: Option<Course>,
     poses: Vec<Pose>,
 }
 
@@ -92,6 +102,10 @@ impl Genome {
     pub fn muscles(&self) -> impl Iterator<Item = &Organ> {
         self.organs.iter().filter(|o| o.kind == "muscle")
     }
+
+    pub fn eyes(&self) -> impl Iterator<Item = &Organ> {
+        self.organs.iter().filter(|o| o.kind == "eye")
+    }
 }
 
 impl Replay {
@@ -108,20 +122,34 @@ impl Replay {
         let Some((size, rest)) = rest.split_first_chunk::<4>() else {
             return error("the file is cut short");
         };
-        let Some((json, frames)) = rest.split_at_checked(u32::from_le_bytes(*size) as usize) else {
+        let Some((json, mut frames)) = rest.split_at_checked(u32::from_le_bytes(*size) as usize)
+        else {
             return error("the file is cut short");
         };
         let header: Header =
             serde_json::from_slice(json).map_err(|e| ReplayError(format!("bad header: {e}")))?;
         check(&header)?;
 
+        let mut course = None;
+        if let Some(layout) = &header.course {
+            let (cells, columns) = (layout.rows * layout.columns, layout.columns);
+            let Some((ground, rest)) = frames.split_at_checked(4 * (cells + columns)) else {
+                return error("the file is cut short");
+            };
+            let mut heights = floats(ground);
+            let water = heights.split_off(cells);
+            course = Some(Course { layout: layout.clone(), heights, water });
+            frames = rest;
+        }
+
         let (segments, muscles) = (header.genome.segments.len(), header.genome.muscles().count());
-        let frame_bytes = 4 * (7 * segments + muscles + 4);
+        let frame_bytes =
+            4 * (7 * segments + muscles + 4 + 2 * RAYS * header.genome.eyes().count());
         if frames.is_empty() || !frames.len().is_multiple_of(frame_bytes) {
             return error("the file is cut short");
         }
         let poses = frames.chunks_exact(frame_bytes).map(|f| read_pose(f, segments, muscles));
-        Ok(Self { poses: poses.collect(), header })
+        Ok(Self { poses: poses.collect(), course, header })
     }
 
     pub fn frames(&self) -> &[Pose] {
@@ -152,6 +180,8 @@ impl Replay {
                 .collect(),
             energy: mix(from.energy, to.energy),
             center: from.center.lerp(to.center, share),
+            // What a ray meets jumps from one thing to another: no blending.
+            sights: from.sights.clone(),
         }
     }
 
@@ -172,12 +202,19 @@ fn check(header: &Header) -> Result<(), ReplayError> {
         if anchors.len() != expected || anchors.iter().any(|a| a.segment >= segments) {
             return error(format!("bad header: organ {} is attached to nothing", organ.id));
         }
+        if organ.kind == "eye" && header.rays.get(&organ.id).map_or(0, Vec::len) != RAYS {
+            return error(format!("bad header: eye {} has no rays", organ.id));
+        }
     }
     Ok(())
 }
 
+fn floats(bytes: &[u8]) -> Vec<f32> {
+    bytes.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect()
+}
+
 fn read_pose(bytes: &[u8], segments: usize, muscles: usize) -> Pose {
-    let v: Vec<f32> = bytes.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect();
+    let v = floats(bytes);
     let (body, rest) = v.split_at(7 * segments);
     Pose {
         segments: body
@@ -190,6 +227,12 @@ fn read_pose(bytes: &[u8], segments: usize, muscles: usize) -> Pose {
         activations: rest[..muscles].to_vec(),
         energy: rest[muscles],
         center: Vec3::from_slice(&rest[muscles + 1..]),
+        sights: rest[muscles + 4..]
+            .as_chunks::<{ 2 * RAYS }>()
+            .0
+            .iter()
+            .flat_map(|eye| (0..RAYS).map(|i| (eye[i], eye[RAYS + i] > 0.5)))
+            .collect(),
     }
 }
 
@@ -200,7 +243,7 @@ pub mod tests {
     const HEADER: &str = r#"{"genome": {"id": "t", "parent": null, "generation": 2, "heading": 0,
         "segments": [{"id": "a", "length": 0.4, "radius": 0.05, "parent": null, "joint": null}],
         "organs": [{"id": "r", "type": "reserve", "mass": 0.3}]},
-        "course_seed": 7, "frame_rate": 50, "mass": 0.8, "energy": 1000,
+        "seed": 7, "course": null, "rays": {}, "frame_rate": 50, "mass": 0.8, "energy": 1000,
         "anchors": {"r": [{"segment": 0, "position": [0.2, 0, 0.05]}]},
         "score": {"distance": 1.5, "runs": 64}}"#;
 
@@ -242,6 +285,28 @@ pub mod tests {
     fn quaternions_are_read_w_first() {
         let turned = sample().pose(1.0).segments[0].1 * Vec3::X;
         assert!((turned - Vec3::Y).length() < 1e-6);
+    }
+
+    #[test]
+    fn the_course_and_what_eyes_see_are_read() {
+        let rays = format!("\"rays\": {{\"r\": [{}]}}", ["[0, 0, 1]"; RAYS].join(","));
+        let header =
+            HEADER.replace("\"reserve\"", "\"eye\"").replace("\"rays\": {}", &rays).replace(
+                "\"course\": null",
+                "\"course\": {\"rows\": 2, \"columns\": 3, \"cell\": 0.1, \"corner\": [0, 0],
+                  \"corridor\": 4, \"block\": 10, \"kinds\": [\"flat\"]}",
+            );
+        let mut values = vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0, -1000.0, 0.5, -1000.0];
+        values.extend([0.0; 11]);
+        values.extend((0..8).map(|i| i as f32)); // distances
+        values.extend([0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]); // the second ray meets water
+        let replay = Replay::parse(&file(&header, &values)).unwrap();
+        let course = replay.course.as_ref().unwrap();
+        assert_eq!((course.heights[5], course.water[1]), (6.0, 0.5));
+        let sights = &replay.frames()[0].sights;
+        assert_eq!((sights.len(), sights[1], sights[7]), (RAYS, (1.0, true), (7.0, false)));
+        let blind = header.replace(&rays, "\"rays\": {}");
+        assert!(Replay::parse(&file(&blind, &values)).unwrap_err().0.contains("no rays"));
     }
 
     #[test]

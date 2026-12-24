@@ -19,7 +19,7 @@ use bevy::{
 
 use crate::{
     playback::Playback,
-    replay::{Anchor, Pose, Replay},
+    replay::{Anchor, Pose, RAYS, Replay},
 };
 
 pub const HORIZON: Color = Color::srgb(0.95, 0.96, 0.97);
@@ -27,6 +27,9 @@ const FLESH: Color = Color::srgba(0.62, 0.74, 0.86, 0.38);
 const BONE: Color = Color::srgb(0.16, 0.42, 0.78);
 const AT_REST: LinearRgba = LinearRgba::rgb(0.02, 0.10, 0.85);
 const AT_WORK: LinearRgba = LinearRgba::rgb(0.85, 0.02, 0.01);
+const ON_GROUND: Color = Color::srgba(0.95, 0.60, 0.10, 0.55);
+const ON_WATER: Color = Color::srgba(0.05, 0.45, 0.95, 0.75);
+const SIGHT: f32 = 5.0; // m; rays that go further see nothing
 const GROUND_SIZE: f32 = 400.0;
 const SQUARE: f32 = 0.5;
 const TILE: u32 = 256; // pixels for two by two squares
@@ -54,6 +57,12 @@ pub enum Part {
     Center,
     /// Mark on the ground right below the center of mass.
     Plumb,
+    /// One ray of an eye, in the order of the recording.
+    Ray {
+        index: usize,
+        eye: Anchor,
+        direction: Vec3,
+    },
 }
 
 pub fn stage_rotation() -> Quat {
@@ -68,6 +77,9 @@ fn organ_color(kind: &str) -> Color {
     match kind {
         "brain" => Color::srgb(0.93, 0.55, 0.65),
         "reserve" => Color::srgb(0.96, 0.75, 0.20),
+        "memory" => Color::srgb(0.60, 0.42, 0.85),
+        "ear" => Color::srgb(0.85, 0.45, 0.20),
+        "float" => Color::srgb(0.92, 0.32, 0.20),
         _ => Color::srgb(0.35, 0.70, 0.45),
     }
 }
@@ -85,14 +97,7 @@ pub fn spawn_creature(
         perceptual_roughness: 0.45,
         ..default()
     });
-    let mut plain = |color: Color| {
-        materials.add(StandardMaterial {
-            base_color: color,
-            perceptual_roughness: 0.6,
-            ..default()
-        })
-    };
-    let bone = plain(BONE);
+    let bone = plain(&mut materials, BONE);
     let ball = meshes.add(Sphere::new(1.0).mesh().uv(32, 18));
     let rod = meshes.add(Cylinder::new(1.0, 1.0));
 
@@ -132,6 +137,7 @@ pub fn spawn_creature(
     }
 
     let mut index = 0;
+    let mut eyes = 0;
     for organ in &header.genome.organs {
         let anchors = &header.anchors[&organ.id];
         if organ.kind == "muscle" {
@@ -142,37 +148,108 @@ pub fn spawn_creature(
                     radius: 0.004 + 0.0005 * organ.force.unwrap_or(100.0).sqrt(),
                 },
                 Mesh3d(rod.clone()),
-                MeshMaterial3d(plain(muscle_color(0.0))),
+                MeshMaterial3d(plain(&mut materials, muscle_color(0.0))),
                 Transform::default(),
                 ChildOf(stage),
             ));
             index += 1;
             continue;
         }
-        let place = Transform::from_translation(anchors[0].position.into());
-        let color = organ_color(&organ.kind);
+        let anchor = anchors[0];
+        let place = Transform::from_translation(anchor.position.into());
+        // Away from the axis of the segment.
+        let outward = Vec3::from(anchor.position).with_x(0.0).normalize_or(Vec3::Z);
+        let segment = &header.genome.segments[anchor.segment];
         if let Some(&room) = header.rooms.get(&organ.id) {
             // Inside the translucent flesh, as long as the room it takes along the bone.
-            let radius = 0.7 * header.genome.segments[anchors[0].segment].radius;
+            let radius = 0.7 * segment.radius;
             let round = radius.min(room / 2.0);
+            let girth = radius / round;
             commands.spawn((
                 Mesh3d(meshes.add(Capsule3d::new(round, room - 2.0 * round))),
-                MeshMaterial3d(plain(color)),
-                place.with_rotation(Quat::from_rotation_z(-FRAC_PI_2)).with_scale(Vec3::new(
-                    radius / round,
-                    0.96,
-                    radius / round,
-                )),
-                ChildOf(segments[anchors[0].segment]),
+                MeshMaterial3d(plain(&mut materials, organ_color(&organ.kind))),
+                place
+                    .with_rotation(Quat::from_rotation_z(-FRAC_PI_2))
+                    .with_scale(Vec3::new(girth, 0.96, girth)),
+                ChildOf(segments[anchor.segment]),
             ));
             continue;
         }
-        // Organs of later phases stay visible until they get a shape of their own.
+        // An eye is sunk in the flesh, its pupil level with the skin.
+        let ball_radius = 0.028_f32.min(0.8 * segment.radius);
+        let (mesh, color, size) = match organ.kind.as_str() {
+            "eye" => (ball.clone(), Color::srgb(0.98, 0.98, 0.96), Vec3::splat(ball_radius)),
+            "fin" => (
+                // A blade that stands out from the segment.
+                meshes.add(Cuboid::new(1.0, 1.0, 1.0)),
+                Color::srgb(0.10, 0.62, 0.62),
+                Vec3::new(0.20, 0.006, 0.15),
+            ),
+            "skin" => {
+                // A thin sleeve around the whole segment.
+                let sleeve = Capsule3d::new(1.06 * segment.radius, segment.length);
+                commands.spawn((
+                    Mesh3d(meshes.add(sleeve)),
+                    MeshMaterial3d(materials.add(StandardMaterial {
+                        base_color: Color::srgba(0.95, 0.70, 0.55, 0.30),
+                        alpha_mode: AlphaMode::Blend,
+                        ..default()
+                    })),
+                    Transform::from_xyz(segment.length / 2.0, 0.0, 0.0)
+                        .with_rotation(Quat::from_rotation_z(-FRAC_PI_2)),
+                    NotShadowCaster,
+                    ChildOf(segments[anchor.segment]),
+                ));
+                continue;
+            }
+            kind => (ball.clone(), organ_color(kind), Vec3::splat(0.025)),
+        };
+        let skin = Vec3::from(anchor.position);
+        let place = match organ.kind.as_str() {
+            "fin" => place
+                .with_translation(skin + 0.075 * outward)
+                .with_rotation(Quat::from_rotation_arc(Vec3::Z, outward)),
+            "eye" => place.with_translation(skin - 0.7 * ball_radius * outward),
+            _ => place,
+        };
+        if organ.kind == "eye" {
+            let directions = &header.rays[&organ.id];
+            let middle: Vec3 = directions.iter().map(|d| Vec3::from(*d)).sum();
+            commands.spawn((
+                Mesh3d(ball.clone()),
+                MeshMaterial3d(plain(&mut materials, Color::srgb(0.05, 0.05, 0.08))),
+                Transform::from_translation(
+                    place.translation + 0.7 * ball_radius * middle.normalize_or(outward),
+                )
+                .with_scale(Vec3::splat(0.5 * ball_radius)),
+                ChildOf(segments[anchor.segment]),
+            ));
+            for (i, direction) in directions.iter().enumerate() {
+                commands.spawn((
+                    Part::Ray {
+                        index: eyes * RAYS + i,
+                        eye: anchor,
+                        direction: Vec3::from(*direction),
+                    },
+                    Mesh3d(rod.clone()),
+                    MeshMaterial3d(materials.add(StandardMaterial {
+                        base_color: ON_GROUND,
+                        alpha_mode: AlphaMode::Blend,
+                        unlit: true,
+                        ..default()
+                    })),
+                    Transform::default(),
+                    NotShadowCaster,
+                    ChildOf(stage),
+                ));
+            }
+            eyes += 1;
+        }
         commands.spawn((
-            Mesh3d(ball.clone()),
-            MeshMaterial3d(plain(color)),
-            place.with_scale(Vec3::splat(0.025)),
-            ChildOf(segments[anchors[0].segment]),
+            Mesh3d(mesh),
+            MeshMaterial3d(plain(&mut materials, color)),
+            place.with_scale(size),
+            ChildOf(segments[anchor.segment]),
         ));
     }
 
@@ -196,6 +273,10 @@ pub fn spawn_creature(
         NotShadowCaster,
         ChildOf(stage),
     ));
+}
+
+fn plain(materials: &mut Assets<StandardMaterial>, color: Color) -> Handle<StandardMaterial> {
+    materials.add(StandardMaterial { base_color: color, perceptual_roughness: 0.6, ..default() })
 }
 
 pub fn show_pose(
@@ -229,7 +310,26 @@ pub fn show_pose(
                 }
             }
             Part::Center => transform.translation = pose.center,
-            Part::Plumb => transform.translation = pose.center.with_z(0.003),
+            Part::Plumb => {
+                let ground = replay.0.course.as_ref();
+                let height = ground.map_or(0.0, |c| c.height(pose.center.x, pose.center.y));
+                transform.translation = pose.center.with_z(height + 0.003);
+            }
+            Part::Ray { index, eye, direction } => {
+                let (distance, wet) = pose.sights[*index];
+                let (_, rotation) = pose.segments[eye.segment];
+                let (start, direction) = (place(eye), rotation * *direction);
+                // Rays that meet nothing are not drawn: they would hide the others.
+                let width = if distance < SIGHT { 0.0018 } else { 0.0 };
+                *transform = Transform {
+                    translation: start + direction * distance / 2.0,
+                    rotation: Quat::from_rotation_arc(Vec3::Y, direction),
+                    scale: Vec3::new(width, distance, width),
+                };
+                if let Some(mut m) = material.and_then(|m| materials.get_mut(&m.0)) {
+                    m.base_color = if wet { ON_WATER } else { ON_GROUND };
+                }
+            }
         }
     }
 }
@@ -260,16 +360,27 @@ pub fn spawn_surroundings(
         .build(),
         Transform::from_xyz(-2.0, 5.0, 2.5).looking_at(Vec3::ZERO, Vec3::Y),
     ));
-    commands.spawn((
-        Mesh3d(meshes.add(Plane3d::default().mesh().size(GROUND_SIZE, GROUND_SIZE))),
-        MeshMaterial3d(materials.add(StandardMaterial {
-            base_color_texture: Some(images.add(checkerboard())),
-            uv_transform: Affine2::from_scale(Vec2::splat(GROUND_SIZE / (2.0 * SQUARE))),
-            perceptual_roughness: 0.95,
-            reflectance: 0.1,
-            ..default()
-        })),
-    ));
+    let ground = StandardMaterial {
+        base_color_texture: Some(images.add(checkerboard())),
+        perceptual_roughness: 0.95,
+        reflectance: 0.1,
+        ..default()
+    };
+    if let Some(course) = &replay.0.course {
+        commands
+            .spawn((Transform::from_rotation(stage_rotation()), Visibility::default()))
+            .with_children(|stage| {
+                course.spawn(stage, &mut meshes, &mut materials, ground, SQUARE);
+            });
+    } else {
+        commands.spawn((
+            Mesh3d(meshes.add(Plane3d::default().mesh().size(GROUND_SIZE, GROUND_SIZE))),
+            MeshMaterial3d(materials.add(StandardMaterial {
+                uv_transform: Affine2::from_scale(Vec2::splat(GROUND_SIZE / (2.0 * SQUARE))),
+                ..ground
+            })),
+        ));
+    }
 
     let reach: f32 = replay.0.header.genome.segments.iter().map(|s| s.length + s.radius).sum();
     let view = View {
