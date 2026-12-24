@@ -49,7 +49,7 @@ class Mutator:
             raise InvalidGenome("nothing to mutate")
         return items[self.rng.integers(len(items))]
 
-    def scale(self, value: float, limits: tuple[float, float], spread: float = 0.2) -> float:
+    def scale(self, value: float, limits: tuple[float, float], spread: float = 0.12) -> float:
         return round(float(np.clip(value * self.rng.lognormal(0, spread), *limits)), 4)
 
     def shift(self, value: float, spread: float, low: float, high: float) -> float:
@@ -89,23 +89,23 @@ class Mutator:
         if choice == 2:
             old = self.pick(genome.segments[1:])
             return _swap(genome, old, replace(old, joint=self._tune_joint(old.joint)))
-        return replace(genome, heading=self.shift(genome.heading, 15, -180, 180))
+        return replace(genome, heading=self.shift(genome.heading, 10, -180, 180))
 
     def _nudge(self, end: Attachment) -> Attachment:
-        at, side = self.shift(end.at, 0.08, 0, 1), end.side + self.rng.normal(0, 20)
+        at, side = self.shift(end.at, 0.05, 0, 1), end.side + self.rng.normal(0, 12)
         return replace(end, at=at, side=round((side + 180) % 360 - 180, 1))
 
     def _tune_joint(self, joint: Joint) -> Joint:
-        low, high = self.shift(joint.min, 8, -120, 0), self.shift(joint.max, 8, 0, 120)
+        low, high = self.shift(joint.min, 6, -120, 0), self.shift(joint.max, 6, 0, 120)
         if high - low < MIN_RANGE:
             low, high = joint.min, joint.max
         return Joint(
-            axis=self.turn(joint.axis, 0.15),
-            direction=self.turn(joint.direction, 0.15),
+            axis=self.turn(joint.axis, 0.1),
+            direction=self.turn(joint.direction, 0.1),
             at=self.shift(joint.at, 0.05, 0, 1),
             min=low,
             max=high,
-            spring=self.scale(joint.spring, SPRINGS, 0.3),
+            spring=self.scale(joint.spring, SPRINGS, 0.2),
         )
 
     def add_segment(self, genome: Genome) -> Genome:
@@ -124,7 +124,7 @@ class Mutator:
         )
         segment = Segment(
             id=self.name("segment"),
-            length=round(self.rng.uniform(0.15, 0.6), 3),
+            length=round(self.rng.uniform(0.15, 0.5), 3),
             radius=round(float(np.clip(parent.radius * self.rng.uniform(0.6, 1), *RADII)), 4),
             parent=parent.id,
             joint=joint,

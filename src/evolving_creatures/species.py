@@ -3,6 +3,7 @@
 Without separate places, the first good lineage would replace all the others.
 """
 
+import statistics
 from collections import Counter
 from collections.abc import Sequence
 
@@ -12,8 +13,9 @@ from .archive import Archive, Creature, Species
 from .genome import Genome
 
 POPULATION = 64
-MAX_SPECIES = 8
-FAR = 3.0  # structural distance to the founder from which a creature is of another species
+MAX_SPECIES = 5
+VIABLE = 0.5  # share of the median score below which a creature cannot found a species
+FAR = 6.0  # structural distance to the founder from which a creature is of another species
 PATIENCE = 15  # generations without progress before a species loses its places
 TOURNAMENT = 4
 
@@ -60,7 +62,7 @@ class Ecosystem:
         return max((members[k] for k in drawn), key=lambda c: c.score)
 
     def place(self, genome: Genome, score: float, generation: int) -> int | None:
-        """The species a scored child joins, creating it if needed; None if there is no room."""
+        """The species a scored child joins, creating it if needed; None if it gets no place."""
         founders = {
             s.id: self.archive.creatures("id = ?", s.founder)[0].genome
             for s in self.archive.species()
@@ -70,6 +72,9 @@ class Ecosystem:
         nearest = min(distances, key=distances.get, default=None)
         if nearest is not None and distances[nearest] < FAR:
             return nearest
+        population = [c.score for c in self.archive.population()]
+        if population and score < VIABLE * statistics.median(population):
+            return None
         if len(founders) >= MAX_SPECIES:
             living = self.living()
             best = {s: max(c.score for c in members) for s, members in living.items()}

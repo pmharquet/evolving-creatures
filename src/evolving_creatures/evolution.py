@@ -98,7 +98,7 @@ class Evolution:
             species = self.ecosystem.place(genome, outcome.score, genome.generation)
         details = dict(outcome.details)
         if species is None:
-            details["rejected"] = outcome.rejected or "no room for a new species"
+            details["rejected"] = outcome.rejected or "not good enough to found a species"
         alive = species is not None
         self.archive.add(
             Creature(number, genome, species, alive, outcome.score, tuple(mutations), details)
