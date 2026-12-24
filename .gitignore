@@ -1,0 +1,16 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+
+# Rust (viewer)
+target/
+
+# Training output: archive, weights, replays
+runs/
+
+# Local settings
+.env
+.claude/settings.local.json
