@@ -4,7 +4,7 @@ A `.replay` file holds one run, little-endian:
 
     8 bytes   magic, "EVOPLAY1"
     4 bytes   length of the header (u32)
-    header    JSON: genome, course seed, frame rate, anchors, score
+    header    JSON: genome, course seed, frame rate, anchors, rooms, score
     frames    f32 values, one block per decision:
                   x y z, then quaternion w x y z, for each segment
                   activation of each muscle

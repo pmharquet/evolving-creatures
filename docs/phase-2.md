@@ -20,7 +20,7 @@ were swapped.
 ## Replay files
 
 One run per file, 229 KB for 60 s of the ancestor. A JSON header holds the genome, the course
-seed, the score and where each organ sits. Then comes one block of 32-bit numbers per frame:
+seed, the score, where each organ sits and how much room it takes. Then comes one block of 32-bit numbers per frame:
 segment positions and orientations, muscle activations, energy, center of mass. The exact
 layout is described in `recording.py`.
 
