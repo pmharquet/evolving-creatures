@@ -107,6 +107,8 @@ class Evolution:
                 order,
                 parent=self.archive.brain_path(parent.id),
                 decisions=settings.inherited_life,
+                # A gait made for other muscles often jams the new body for good.
+                afresh=0 if _muscles(genome) == _muscles(parent.genome) else settings.blank_life,
             )
         return order, mutations
 
@@ -148,6 +150,10 @@ class Evolution:
             "mass": round(statistics.mean(c.genome.mass for c in population), 1),
             "rejected": dict(Counter(reasons)),
         }
+
+
+def _muscles(genome: Genome) -> set[str]:
+    return {muscle.id for muscle in genome.muscles}
 
 
 def _quiet() -> None:

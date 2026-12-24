@@ -30,6 +30,7 @@ class Order:
     seed: int
     course: int  # shared by a whole generation
     to_beat: float = float("inf")  # best score of its species
+    afresh: int = 0  # decisions of a second life, from scratch; the better one is kept
 
 
 @dataclass(frozen=True)
@@ -41,17 +42,23 @@ class Outcome:
 
 def rear(order: Order) -> Outcome:
     start = time.perf_counter()
-    genome = order.genome
+    genome, training = order.genome, 0.0
     parent = Brain.load(order.parent) if order.parent else None
-    brain = live(genome, order.decisions, order.seed, parent)
-    trained = time.perf_counter()
-    score = evaluate(genome, brain, EVALUATION_SEED + order.course)
+    lives = [(parent, order.decisions)] + [(None, order.afresh)] * (order.afresh > 0)
+    ends = []
+    for teacher, decisions in lives:
+        born = time.perf_counter()
+        brain = live(genome, decisions, order.seed, teacher)
+        training += time.perf_counter() - born
+        ends.append((evaluate(genome, brain, EVALUATION_SEED + order.course), brain))
+    score, brain = max(ends, key=lambda end: (not end[0].broken, end[0].distance))
     details = {
+        "lives": [None if s.broken else round(s.distance, 2) for s, _ in ends],
         "worst_tenth": round(score.distances.quantile(0.1).item(), 3),
         "steady_share": round(score.steady_share, 3),
         "seconds_lived": round(score.lengths.float().mean().item() * 0.02, 1),
         "joules_spent": round(score.energy.mean().item()),
-        "training_seconds": round(trained - start, 1),
+        "training_seconds": round(training, 1),
     }
     reason = _suspicion(genome, brain, score, order)
     details["total_seconds"] = round(time.perf_counter() - start, 1)
