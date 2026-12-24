@@ -4,7 +4,8 @@ uv run python bench/inheritance.py runs/flat --children 40
 
 - Archived children are reared again from scratch, once with the budget of an inheriting child
   and once with 2.5 times more, on the courses where they were scored.
-- The ancestor, never mutated, is trained for as long as a whole lineage.
+- The ancestor, never mutated, is trained for as long as the brains now alive, which add up the
+  lives of a whole lineage.
 """
 
 import argparse
@@ -17,7 +18,7 @@ from pathlib import Path
 import numpy as np
 import warp as wp
 
-from evolving_creatures.archive import Archive
+from evolving_creatures.archive import Archive, Creature
 from evolving_creatures.evolution import Settings
 from evolving_creatures.genome import Genome
 from evolving_creatures.training import EVALUATION_SEED, evaluate, live
@@ -27,6 +28,19 @@ def reach(genome: Genome, decisions: int, seed: int, course: int) -> float:
     """Median distance after a life that starts with a blank brain."""
     wp.config.log_level = wp.LOG_WARNING
     return evaluate(genome, live(genome, decisions, seed), EVALUATION_SEED + course).distance
+
+
+def schooling(creature: Creature | None, family: dict[str, Creature], settings: Settings) -> int:
+    """Decisions behind a brain, from the last blank start of its lineage."""
+    total = 0
+    while creature:
+        lives = creature.details["lives"]
+        inherited, *afresh = (float("-inf") if life is None else life for life in lives)
+        if creature.genome.parent is None or any(life > inherited for life in afresh):
+            return total + settings.blank_life
+        total += settings.inherited_life
+        creature = family.get(creature.genome.parent)
+    return total
 
 
 def main() -> None:
@@ -41,6 +55,10 @@ def main() -> None:
         ancestor = archive.creatures("number = 0")[0].genome
         born = [c for c in archive.creatures("generation > 0") if None not in c.details["lives"]]
         last = max(c.genome.generation for c in born)
+        family = {c.id: c for c in archive.creatures()}
+        lineage = statistics.median_low(
+            schooling(c, family, settings) for c in archive.population()
+        )
     chosen = np.random.default_rng(0).choice(len(born), size=args.children, replace=False)
     children = [born[i] for i in sorted(chosen)]
     budgets = {"blank, same budget": settings.inherited_life, "blank, longer": settings.blank_life}
@@ -52,7 +70,6 @@ def main() -> None:
             ]
             for name, decisions in budgets.items()
         }
-        lineage = settings.blank_life + last * settings.inherited_life
         controls = [pool.submit(reach, ancestor, lineage, s, last) for s in range(args.controls)]
         scores = {"inherited": [c.details["lives"][0] for c in children]}
         scores |= {name: [life.result() for life in lives] for name, lives in waiting.items()}
