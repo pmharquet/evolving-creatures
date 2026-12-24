@@ -11,7 +11,7 @@ import numpy as np
 BLOCK = 10.0
 LANDING = 2.0  # m of flat ground at the start of each block
 BLOCKS = 12
-FULL_DIFFICULTY = 8  # blocks after which nothing gets harder
+FULL_DIFFICULTY = 3  # blocks after which nothing gets harder; few creatures leave the first
 BEHIND = 5.0  # m of ground behind the first block
 AHEAD = 5.0  # and after the last one
 CORRIDOR = 4.0  # m, wall to wall
