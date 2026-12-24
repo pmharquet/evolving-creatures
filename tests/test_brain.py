@@ -5,7 +5,7 @@ import pytest
 import torch
 
 from creatures import ANCESTOR, BRANCHED
-from evolving_creatures.brain import Brain, Wiring, blank, inherit
+from evolving_creatures.brain import Brain, Wiring, blank, inherit, keep_mirror
 from evolving_creatures.genome import Attachment
 from evolving_creatures.genome import Brain as BrainOrgan
 from evolving_creatures.mutation import Mutator, _attempt
@@ -73,6 +73,22 @@ def test_lost_organs_take_their_connections_away():
     kept = [*range(16), *range(48, 80)]
     torch.testing.assert_close(new[0].weight, old[0].weight[kept][:, [1]])
     torch.testing.assert_close(new[4].weight, old[4].weight[[1]][:, kept])
+
+
+def test_a_lopsided_child_keeps_its_parents_whole_brain():
+    parent = trained(replace(PARENT, mirror=((1, 0, 2), (1, 1, -1), (1, 0))))
+    body = Wiring(("new", "b.angle", "a.angle", "energy"), PARENT.states, ("m2", "new", "m1"),
+                  ("k1", "k2"))  # fmt: skip
+    wiring = keep_mirror(body, parent.wiring)
+    assert wiring.mirror == ((0, 2, 1, 3), (1, 1, 1, -1), (2, 1, 0))
+    values = {n: torch.randn(50) for n in wiring.senses}
+    before = parent.model().act(look(PARENT.senses, values))[0]
+    after = inherit(parent, wiring).act(look(wiring.senses, values))[0]
+    torch.testing.assert_close(after[:, [2, 0]], before)
+
+    alone = keep_mirror(Wiring(("b.angle",), ("b.angle",), ("m2",), ("k1",)), parent.wiring)
+    assert alone.mirror == ((0,), (1,), (0,))  # its twins are gone
+    assert keep_mirror(body, PARENT) == body
 
 
 def test_memory_is_handed_down():

@@ -1,6 +1,6 @@
 """Brains that follow their body: files on disk, and weights handed from parent to child."""
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
 import torch
@@ -22,8 +22,8 @@ class Wiring:
     outputs: tuple[str, ...]
     brains: tuple[str, ...]
     memory: str | None = None
-    # On a symmetric body: for each sense, the position and sign of the same one on the other
-    # side, then the position of each muscle's twin.
+    # For brains that also act on the mirror image of what they sense: for each sense, the
+    # position and sign of the same one on the other side, then the position of each muscle's twin.
     mirror: tuple[tuple[int, ...], tuple[int, ...], tuple[int, ...]] | None = None
 
     @property
@@ -78,6 +78,28 @@ def blank(wiring: Wiring, initial_std: float = 0.6) -> ActorCritic:
         memory=w.memory is not None,
         mirror=w.mirror,
     )
+
+
+def keep_mirror(wiring: Wiring, old: Wiring) -> Wiring:
+    """The wiring of a child whose body lost the symmetry that its parent's brain relies on.
+
+    Half of what such a brain does comes from the mirror image: without it, a child whose body
+    barely changed would be born with half a brain.
+    """
+    if wiring.mirror or not old.mirror:
+        return wiring
+    senses, signs, muscles = old.mirror
+    twin = {name: old.senses[i] for name, i in zip(old.senses, senses, strict=True)}
+    twin |= {name: old.outputs[i] for name, i in zip(old.outputs, muscles, strict=True)}
+    sign = dict(zip(old.senses, signs, strict=True))
+
+    def other(names: tuple[str, ...]) -> tuple[int, ...]:
+        # New parts, and those whose twin is gone, stand for themselves.
+        where = {name: i for i, name in enumerate(names)}
+        return tuple(where.get(twin.get(name), i) for i, name in enumerate(names))
+
+    signs = tuple(sign.get(name, 1) for name in wiring.senses)
+    return replace(wiring, mirror=(other(wiring.senses), signs, other(wiring.outputs)))
 
 
 @torch.no_grad()

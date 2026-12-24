@@ -5,7 +5,7 @@ from dataclasses import dataclass
 import torch
 
 from .body import PHYSICS_STEP
-from .brain import Brain, blank, inherit
+from .brain import Brain, blank, inherit, keep_mirror
 from .course import Course, make_course
 from .env import EPISODE_DECISIONS, World
 from .genome import Genome
@@ -237,10 +237,11 @@ def live(
     ground = Terrain(courses(seed, kinds)) if kinds else None
     env = World(genome, WORLDS, seed, terrain=ground, start_blocks=START_BLOCKS)
     config = config or PPOConfig()
+    wiring = keep_mirror(env.wiring, parent.wiring) if parent else env.wiring
     if parent:
-        model = inherit(parent, env.wiring)
+        model = inherit(parent, wiring)
     else:
-        model = blank(env.wiring, config.initial_std).cuda()
+        model = blank(wiring, config.initial_std).cuda()
         decisions -= find_reflex(env, model)
     env.scatter()
     trainer = Trainer(env, model, config)
@@ -248,4 +249,4 @@ def live(
         trainer.iterate()
         if report:
             report(i, trainer)
-    return Brain.of(trainer.model, env.wiring)
+    return Brain.of(trainer.model, wiring)
