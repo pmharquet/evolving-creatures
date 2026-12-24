@@ -16,6 +16,7 @@ from pathlib import Path
 MAX_SEGMENTS = 12
 MAX_MUSCLES = 24
 MAX_BRAINS = 8
+MAX_EYES = 4
 MAX_MASS = 30.0
 
 DENSITY = 0.5 / (math.pi * 0.05**2 * (0.4 + 4 / 3 * 0.05))  # the ancestor's segments weigh 0.5 kg
@@ -110,6 +111,20 @@ class _Inner:
 
 
 @dataclass(frozen=True)
+class _Outer:
+    """An organ on the skin of a segment."""
+
+    id: str
+    on: Attachment
+    volume = 0.0
+    inside = False
+
+    @property
+    def ends(self) -> tuple[Attachment, ...]:
+        return (self.on,)
+
+
+@dataclass(frozen=True)
 class Brain(_Inner):
     """32 more neurons in each hidden layer."""
 
@@ -127,7 +142,64 @@ class Reserve(_Inner):
     power: float = field(default=0.0, init=False)
 
 
-Organ = Muscle | Brain | Reserve
+@dataclass(frozen=True)
+class Eye(_Inner):
+    """A fan of 8 rays, 5 m long, that tells how far things are and whether they are water."""
+
+    aim: float = 0.0  # degrees; 0 looks away from the segment, 90 along it
+    inside = False  # it takes room there, but opens on the skin
+    type: str = field(default="eye", init=False)
+    mass: float = field(default=0.05, init=False)
+    power: float = field(default=0.5, init=False)
+
+
+@dataclass(frozen=True)
+class Ear(_Inner):
+    """Balance: which way is up, rotation and acceleration."""
+
+    type: str = field(default="ear", init=False)
+    mass: float = field(default=0.03, init=False)
+    power: float = field(default=0.1, init=False)
+
+
+@dataclass(frozen=True)
+class Skin(_Outer):
+    """Feels how hard its segment is pressed, wherever the contact is."""
+
+    type: str = field(default="skin", init=False)
+    mass: float = field(default=0.02, init=False)
+    power: float = field(default=0.05, init=False)
+
+
+@dataclass(frozen=True)
+class Memory(_Inner):
+    """A small recurrent network that carries 16 values from one decision to the next."""
+
+    type: str = field(default="memory", init=False)
+    mass: float = field(default=0.1, init=False)
+    power: float = field(default=0.5, init=False)
+
+
+@dataclass(frozen=True)
+class Fin(_Outer):
+    """More grip in water."""
+
+    type: str = field(default="fin", init=False)
+    mass: float = field(default=0.05, init=False)
+    power: float = field(default=0.0, init=False)
+
+
+@dataclass(frozen=True)
+class Float(_Inner):
+    """More lift in water, like the bladder of a fish."""
+
+    type: str = field(default="float", init=False)
+    mass: float = field(default=0.05, init=False)
+    power: float = field(default=0.0, init=False)
+
+
+Organ = Muscle | Brain | Reserve | Eye | Ear | Skin | Memory | Fin | Float
+ORGANS = {kind.type: kind for kind in Organ.__args__}
 
 
 @dataclass(frozen=True)
@@ -148,7 +220,11 @@ class Genome:
 
     @property
     def brains(self) -> tuple[Brain, ...]:
-        return tuple(o for o in self.organs if isinstance(o, Brain))
+        return self.having(Brain)
+
+    def having(self, kind: type) -> tuple:
+        """Organs of one kind."""
+        return tuple(o for o in self.organs if isinstance(o, kind))
 
     @property
     def energy(self) -> float:
@@ -196,6 +272,8 @@ class Genome:
         require(1 <= len(self.segments) <= MAX_SEGMENTS, "wrong number of segments")
         require(len(self.muscles) <= MAX_MUSCLES, "too many muscles")
         require(len(self.brains) <= MAX_BRAINS, "too many brains")
+        require(len(self.having(Eye)) <= MAX_EYES, "too many eyes")
+        require(len(self.having(Memory)) <= 1, "one memory is enough")
         require(self.mass <= MAX_MASS, "too heavy")
 
     def to_json(self) -> str:
@@ -228,12 +306,11 @@ def _segment(raw: dict) -> Segment:
 
 def _organ(raw: dict) -> Organ:
     kind = raw.pop("type")
-    kinds = {"muscle": Muscle, "brain": Brain, "reserve": Reserve}
-    if kind not in kinds:
+    if kind not in ORGANS:
         raise InvalidGenome(f"unknown organ: {kind}")
     for computed in ("mass", "power"):
         raw.pop(computed, None)
     for key in ("start", "end", "on"):
         if key in raw:
             raw[key] = Attachment(**raw[key])
-    return kinds[kind](**raw)
+    return ORGANS[kind](**raw)

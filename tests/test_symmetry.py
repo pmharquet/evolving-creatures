@@ -78,9 +78,7 @@ def test_a_lone_body_grows_in_the_middle_and_stays_there():
     for i in range(200):
         mutator = Mutator(f"c{i}", rng)
         try:
-            grown = echo(
-                ANCESTOR, mutator.add_reserve(ANCESTOR), Symmetry.of(ANCESTOR), mutator.name
-            )
+            grown = echo(ANCESTOR, mutator.add_brain(ANCESTOR), Symmetry.of(ANCESTOR), mutator.name)
             grown = settle(ANCESTOR, grown, RADII[1])
             if len(grown.segments) != 3:
                 continue

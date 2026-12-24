@@ -11,7 +11,7 @@ from dataclasses import dataclass, replace
 import numpy as np
 
 from .body import locate, rest_frames
-from .genome import Attachment, Genome, InvalidGenome, Joint, Muscle, Organ, Segment
+from .genome import Attachment, Eye, Genome, InvalidGenome, Joint, Muscle, Organ, Segment
 
 MIRROR = np.diag([1.0, -1.0, 1.0])  # y points left
 CLOSE = 0.01  # m; how exactly twins must match
@@ -66,6 +66,8 @@ class Symmetry:
                 if other.id in organs.values():
                     continue
                 alike = type(other) is type(organ) and abs(other.mass - organ.mass) < 1e-3
+                if alike and isinstance(organ, Eye):
+                    alike = abs(other.aim - organ.aim) < 1
                 if alike and close(image, points(other)):
                     organs[organ.id] = other.id
                     break
@@ -174,9 +176,11 @@ def echo(before: Genome, after: Genome, twins: Symmetry, name: Callable[[str], s
             if fresh and offset(after, organ.on) > CENTERED:
                 twin = name(organ.type)
                 organs[twin] = replace(organ, id=twin, on=moved(organ.on))
-            elif not fresh and twin != organ.id and twin not in changed:
-                if organ.id in changed or leads(organ.on.segment):
-                    organs[twin] = replace(organs[twin], on=moved(organ.on))
+            elif not fresh and organ.id in changed and twin == organ.id:
+                organs[twin] = replace(organ, on=_midway(organ.on, moved(organ.on)))
+            elif not fresh and twin != organ.id:
+                if organ.id in changed or (leads(organ.on.segment) and twin not in changed):
+                    organs[twin] = replace(organ, id=twin, on=moved(organ.on))
             continue
         touched = organ.id in changed or any(leads(end.segment) for end in organ.ends)
         start, end = moved(organ.start), moved(organ.end)
@@ -272,6 +276,8 @@ def _rehinge(old: Joint, new: Joint) -> tuple[Joint, float]:
 
 
 def _midway(a: Attachment, b: Attachment) -> Attachment:
+    if a.side is None:
+        return replace(a, at=round((a.at + b.at) / 2, 4))
     first, second = math.radians(a.side), math.radians(b.side)
     side = math.atan2(math.sin(first) + math.sin(second), math.cos(first) + math.cos(second))
     return replace(a, at=round((a.at + b.at) / 2, 4), side=round(math.degrees(side), 2))

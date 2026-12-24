@@ -12,16 +12,21 @@ import numpy as np
 
 from .body import check_body, rest_frames
 from .genome import (
-    DENSITY,
     Attachment,
     Brain,
+    Ear,
+    Eye,
+    Fin,
+    Float,
     Genome,
     InvalidGenome,
     Joint,
+    Memory,
     Muscle,
     Organ,
     Reserve,
     Segment,
+    Skin,
 )
 from .housing import SPARE, settle
 from .symmetry import Symmetry, center, echo, middle_joints
@@ -98,11 +103,14 @@ class Mutator:
         if choice == 3:
             return replace(genome, heading=self.shift(genome.heading, 10, -180, 180))
         old = self.pick(organs)
-        if self.rng.random() >= MOVE_OUT:
-            return _swap(genome, old, replace(old, on=self._nudge(old.on)))
-        home = self.pick([s.id for s in genome.segments if s.id != old.on.segment])
-        on = replace(old.on, segment=home, at=round(self.rng.random(), 3))
-        return _swap(genome, old, replace(old, on=on))
+        if self.rng.random() < MOVE_OUT:
+            home = self.pick([s.id for s in genome.segments if s.id != old.on.segment])
+            on = replace(old.on, segment=home, at=round(self.rng.random(), 3))
+            return _swap(genome, old, replace(old, on=on))
+        new = replace(old, on=self._nudge(old.on))
+        if isinstance(old, Eye):
+            new = replace(new, aim=self.shift(old.aim, 15, -180, 180))
+        return _swap(genome, old, new)
 
     def _nudge(self, end: Attachment) -> Attachment:
         end = replace(end, at=self.shift(end.at, 0.05, 0, 1))
@@ -164,28 +172,32 @@ class Mutator:
         )
         return replace(genome, organs=(*genome.organs, muscle))
 
-    def add_brain(self, genome: Genome) -> Genome:
-        return self._add_organ(genome, Brain)
+    def add_sensor(self, genome: Genome) -> Genome:
+        return self._add_organ(genome, self.pick((Eye, Ear, Skin)))
 
-    def add_reserve(self, genome: Genome) -> Genome:
-        return self._add_organ(genome, Reserve)
+    def add_brain(self, genome: Genome) -> Genome:
+        return self._add_organ(genome, self.pick((Brain, Memory)))
+
+    def add_support(self, genome: Genome) -> Genome:
+        return self._add_organ(genome, self.pick((Reserve, Fin, Float)))
 
     def _add_organ(self, genome: Genome, kind: type) -> Genome:
         """In one of the segments, or in a new one made for it: evolution then sorts them out."""
-        if self.rng.random() < OWN_BODY:
-            genome, home = self._new_body(genome, kind.mass / DENSITY)
-            on = Attachment(home, 0.5, None)
+        organ = kind(self.name(kind.type), Attachment(genome.segments[0].id, 0.5, None))
+        if kind is Eye:
+            organ = replace(organ, aim=round(self.rng.uniform(-180, 180), 1))
+        if organ.volume and self.rng.random() < OWN_BODY:
+            genome, home = self._new_body(genome, organ.volume)
+            spots = [self._spot(home, organ) for _ in range(100)]
         else:
-            on = self._home(genome)
-        return replace(genome, organs=(*genome.organs, kind(self.name(kind.type), on)))
+            spots = [self._spot(self.pick(genome.segments).id, organ) for _ in range(300)]
+        # On a symmetric body, in the middle or by pairs: a weight on one side makes it turn.
+        on = center(genome, spots) if self.rng.random() < 0.5 else spots[0]
+        return replace(genome, organs=(*genome.organs, replace(organ, on=on)))
 
-    def _home(self, genome: Genome) -> Attachment:
-        """On a symmetric body, in the middle or by pairs: a weight on one side makes it turn."""
-        spots = [
-            Attachment(self.pick(genome.segments).id, round(self.rng.random(), 3), None)
-            for _ in range(100)
-        ]
-        return center(genome, spots) if self.rng.random() < 0.5 else spots[0]
+    def _spot(self, segment: str, organ: Organ) -> Attachment:
+        side = None if organ.inside else round(self.rng.uniform(-180, 180), 1)
+        return Attachment(segment, round(self.rng.random(), 3), side)
 
     def _new_body(self, genome: Genome, volume: float) -> tuple[Genome, str]:
         """A small segment on a stiff joint, without muscle, just big enough for one organ."""
@@ -269,8 +281,9 @@ SHARES: dict[Mutation, float] = {
     Mutator.tune: 50,
     Mutator.add_segment: 12,
     Mutator.add_muscle: 8,
+    Mutator.add_sensor: 8,
     Mutator.add_brain: 6,
-    Mutator.add_reserve: 6,
+    Mutator.add_support: 6,
     Mutator.mirror: 4,
     Mutator.remove: 6,
 }
@@ -301,6 +314,8 @@ def _attempt(mutator: Mutator, kind: Mutation, genome: Genome) -> Genome | None:
             changed = settle(genome, kind(mutator, genome), RADII[1])
             if twins and mutator.rng.random() < SYMMETRY:
                 changed = settle(genome, echo(genome, changed, twins, mutator.name), RADII[1])
+                if Symmetry.of(changed) is None:
+                    continue
             check_body(changed)
         except InvalidGenome:
             continue

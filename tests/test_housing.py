@@ -6,7 +6,7 @@ import pytest
 
 from creatures import ANCESTOR
 from evolving_creatures.body import build_model, check_body
-from evolving_creatures.genome import Attachment, Brain, InvalidGenome, Reserve
+from evolving_creatures.genome import Attachment, Brain, Eye, InvalidGenome, Reserve
 from evolving_creatures.housing import check_room, settle, tenants
 from evolving_creatures.mutation import RADII, Mutator, mutate
 
@@ -40,6 +40,15 @@ def test_organs_are_pushed_apart_no_more_than_needed():
     places = [o.on.at for o in tenants(spread, "s1")]
     share = ANCESTOR.segments[0].share(Brain("a", inside(0)))
     np.testing.assert_allclose(places, [0.5 - share, 0.5, 0.5 + share], atol=1e-3)
+
+
+def test_a_pair_of_eyes_shares_a_slice():
+    pair = [Eye(f"e{side}", Attachment("s1", 0.3, side)) for side in (90.0, -90.0)]
+    genome = housing(*pair, Brain("b", inside(0.4)))
+    settled = settle(genome, genome, RADII[1])
+    check_body(settled)
+    left, right, brain = tenants(settled, "s1")
+    assert left.on.at == right.on.at < brain.on.at
 
 
 def test_a_full_segment_swells_only_for_a_new_organ():

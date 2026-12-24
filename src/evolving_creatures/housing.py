@@ -17,19 +17,29 @@ TOLERANCE = 1e-3  # share of a segment
 def tenants(genome: Genome, segment: str) -> list[Organ]:
     """Organs that take room in a segment, from its start to its end."""
     found = [o for o in genome.organs if o.volume and o.on.segment == segment]
-    return sorted(found, key=lambda o: o.on.at)
+    return sorted(found, key=lambda o: (o.on.at, o.inside))
+
+
+def slices(housed: list[Organ]) -> list[list[Organ]]:
+    """Organs grouped by slice: a pair of eyes side by side shares the same one."""
+    found: list[list[Organ]] = []
+    for organ in housed:
+        beside = found and not organ.inside and not found[-1][0].inside
+        if beside and organ.on.at - found[-1][0].on.at < TOLERANCE:
+            found[-1].append(organ)
+        else:
+            found.append([organ])
+    return found
 
 
 def check_room(genome: Genome) -> None:
     for segment in genome.segments:
         filled = 0.0
-        for organ in tenants(genome, segment.id):
-            half = segment.share(organ) / 2
-            if organ.on.at - half < filled - TOLERANCE:
-                raise InvalidGenome(f"{genome.id}: {organ.id} has no room in {segment.id}")
-            filled = organ.on.at + half
-        if filled > 1 + TOLERANCE:
-            raise InvalidGenome(f"{genome.id}: {organ.id} has no room in {segment.id}")
+        for group in slices(tenants(genome, segment.id)):
+            half, at = sum(segment.share(o) for o in group) / 2, group[0].on.at
+            if at - half < filled - TOLERANCE or at + half > 1 + TOLERANCE:
+                raise InvalidGenome(f"{genome.id}: {group[0].id} has no room in {segment.id}")
+            filled = at + half
 
 
 def settle(before: Genome, after: Genome, thickest: float) -> Genome:
@@ -55,8 +65,9 @@ def _spread(segment: Segment, housed: list[Organ]) -> dict[str, float]:
     """New places for organs that overlap, as close as possible to the old ones."""
     if not housed:
         return {}
-    shares = np.array([segment.share(o) for o in housed])
-    wanted = np.array([o.on.at for o in housed])
+    groups = slices(housed)
+    shares = np.array([sum(segment.share(o) for o in group) for group in groups])
+    wanted = np.array([group[0].on.at for group in groups])
     before = shares.cumsum() - shares / 2  # where each would be if all were pushed to the start
     # What is left is the gap in front of each organ, which can only grow along the segment.
     blocks: list[list[float]] = []
@@ -68,6 +79,7 @@ def _spread(segment: Segment, housed: list[Organ]) -> dict[str, float]:
     placed = gaps.clip(0, 1 - shares.sum()) + before
     return {
         organ.id: round(float(at), 4)
-        for organ, at in zip(housed, placed, strict=True)
+        for group, at in zip(groups, placed, strict=True)
+        for organ in group
         if abs(at - organ.on.at) > TOLERANCE / 2
     }
