@@ -5,25 +5,45 @@ import math
 import mujoco
 import numpy as np
 
-from .genome import Attachment, Genome, InvalidGenome, Muscle, Segment
+from .eyes import FAN, RAYS
+from .genome import Attachment, Ear, Eye, Genome, InvalidGenome, Muscle, Segment, Skin
 from .housing import check_room
 
 # Rolling resistance (condim 6 and the last two frictions) matters: without it, a straight
 # body pushed once rolls like a log for the whole 60 s, for free.
-GROUND = '<geom name="ground" type="plane" size="0 0 1" condim="6" friction="1 0.005 0.003"/>'
+GROUND = 'condim="6" friction="1 0.005 0.003"'
 CONTACT_ROWS = 10  # constraints used by one contact with the ground
 PHYSICS_STEP = 0.005
 START_GAP = 0.05
+FLAT = f'<geom name="ground" type="plane" size="0 0 1" {GROUND}/>'
+NOTHING = ""
 
 
-def build_model(genome: Genome, ground: str = GROUND, step: float = PHYSICS_STEP) -> mujoco.MjModel:
+def corridor(width: float) -> str:
+    """Two walls, and a ground that touches nothing by itself: see `ReliefContacts`.
+
+    The walls are slippery: they guide but never hold.
+    """
+    wall = (
+        '<geom name="{}" type="plane" size="0 0 1" pos="0 {} 0" zaxis="0 {} 0" '
+        'condim="1" priority="1"/>'
+    )
+    return (
+        f'<geom name="ground" type="plane" size="0 0 1" {GROUND} contype="0" conaffinity="0"/>'
+        + wall.format("wall:left", width / 2, -1)
+        + wall.format("wall:right", -width / 2, 1)
+    )
+
+
+def build_model(genome: Genome, ground: str = FLAT, step: float = PHYSICS_STEP):
     """The first body is the root segment; joints and actuators follow the genome's order."""
     children: dict[str | None, list[Segment]] = {}
     for segment in genome.segments:
         children.setdefault(segment.parent, []).append(segment)
     by_id = {s.id: s for s in genome.segments}
     extras: dict[str, list[str]] = {s.id: [] for s in genome.segments}
-    tendons, actuators = [], []
+    tendons, actuators, sensors = [], [], []
+    frames = rest_frames(genome)
 
     def add_mass(name: str, on: Attachment, mass: float, share: float = 0.0) -> None:
         # Organs weigh on the body but never touch anything.
@@ -38,7 +58,25 @@ def build_model(genome: Genome, ground: str = GROUND, step: float = PHYSICS_STEP
 
     for organ in genome.organs:
         if not isinstance(organ, Muscle):
-            add_mass(organ.id, organ.on, organ.mass, by_id[organ.on.segment].share(organ))
+            on = by_id[organ.on.segment]
+            add_mass(organ.id, organ.on, organ.mass, on.share(organ))
+            if isinstance(organ, Ear):
+                position = _vec(locate(on, organ.on))
+                # Its axes are forward, left and up when the body is at rest.
+                axes = np.zeros(4)
+                mujoco.mju_mat2Quat(axes, frames[on.id][1].T.flatten())
+                extras[on.id].append(
+                    f'<site name="{organ.id}" pos="{position}" quat="{_vec(axes)}"/>'
+                )
+                sensors.append(f'<gyro name="{organ.id}:turn" site="{organ.id}"/>')
+                sensors.append(f'<accelerometer name="{organ.id}:push" site="{organ.id}"/>')
+            elif isinstance(organ, Skin):
+                # Around the whole segment: contacts count wherever they are.
+                extras[on.id].append(
+                    f'<site name="{organ.id}" type="capsule" size="{1.2 * on.radius + 0.01}" '
+                    f'fromto="0 0 0 {on.length} 0 0"/>'
+                )
+                sensors.append(f'<touch name="{organ.id}" site="{organ.id}"/>')
             continue
         for name, end in ((f"{organ.id}:start", organ.start), (f"{organ.id}:end", organ.end)):
             add_mass(name, end, organ.mass / 2)
@@ -84,14 +122,18 @@ def build_model(genome: Genome, ground: str = GROUND, step: float = PHYSICS_STEP
             f"{''.join(extras[segment.id])}{inner}</body>"
         )
 
-    model = mujoco.MjModel.from_xml_string(f"""<mujoco>
+    def compile_on(ground: str) -> mujoco.MjModel:
+        return mujoco.MjModel.from_xml_string(f"""<mujoco>
   <option timestep="{step}" integrator="implicitfast" cone="elliptic"
     iterations="5" ls_iterations="10"/>
   <worldbody>{ground}{body_xml(genome.segments[0])}</worldbody>
   <tendon>{"".join(tendons)}</tendon>
   <actuator>{"".join(actuators)}</actuator>
+  <sensor>{"".join(sensors)}</sensor>
 </mujoco>""")
-    _measure_muscles(model)
+
+    model, alone = compile_on(ground), compile_on(NOTHING)
+    model.actuator_lengthrange[:] = _muscle_ranges(alone)
     return model
 
 
@@ -133,7 +175,7 @@ def check_body(genome: Genome) -> None:
             if (gap < 0.8 * thickness).any():
                 raise InvalidGenome(f"{genome.id}: {segment.id} folds into its parent")
 
-    model = build_model(genome, ground="")
+    model = build_model(genome, NOTHING)
     data = mujoco.MjData(model)
     mujoco.mj_forward(model, data)
     if any(contact.dist < 0 for contact in data.contact):
@@ -148,6 +190,12 @@ def _rotate(vector: np.ndarray, axis: np.ndarray, angle: float) -> np.ndarray:
         + aside * np.sin(angle)
         + axis * (axis @ vector) * (1 - np.cos(angle))
     )
+
+
+def capsules(model: mujoco.MjModel) -> list[int]:
+    """The geoms that touch things: one by segment, a little shorter near a shared joint."""
+    shapes = (model.geom_type == mujoco.mjtGeom.mjGEOM_CAPSULE) & (model.geom_contype != 0)
+    return np.flatnonzero(shapes).tolist()
 
 
 def start_height(model: mujoco.MjModel) -> float:
@@ -187,6 +235,17 @@ def locate(segment: Segment, point: Attachment) -> tuple[float, float, float]:
     )
 
 
+def eye_rays(eye: Eye) -> np.ndarray:
+    """Directions of an eye's rays, in its segment's frame.
+
+    They spread in the plane that holds the segment and points away from it.
+    """
+    side = math.radians(eye.on.side)
+    away, along = np.array([0, math.sin(side), math.cos(side)]), np.array([1.0, 0, 0])
+    angles = np.radians(eye.aim + np.linspace(-FAN / 2, FAN / 2, RAYS))
+    return np.cos(angles)[:, None] * away + np.sin(angles)[:, None] * along
+
+
 def _turn_x_to(direction: np.ndarray) -> np.ndarray:
     """Shortest rotation, as a quaternion, from the x axis to `direction`."""
     direction = direction / np.linalg.norm(direction)
@@ -196,10 +255,8 @@ def _turn_x_to(direction: np.ndarray) -> np.ndarray:
     return quaternion / np.linalg.norm(quaternion)
 
 
-def _measure_muscles(model: mujoco.MjModel) -> None:
+def _muscle_ranges(model: mujoco.MjModel) -> np.ndarray:
     """A muscle's force depends on its length relative to the range its joints allow."""
-    if model.nu == 0:
-        return
     data, rng = mujoco.MjData(model), np.random.default_rng(0)
     low, high = model.jnt_range[1:].T
     lengths = []
@@ -208,8 +265,7 @@ def _measure_muscles(model: mujoco.MjModel) -> None:
         mujoco.mj_fwdPosition(model, data)
         lengths.append(data.ten_length.copy())
     shortest, longest = np.min(lengths, axis=0), np.max(lengths, axis=0)
-    model.actuator_lengthrange[:, 0] = shortest
-    model.actuator_lengthrange[:, 1] = np.maximum(longest, shortest + 1e-3)
+    return np.stack([shortest, np.maximum(longest, shortest + 1e-3)], axis=1)
 
 
 def _vec(values) -> str:
