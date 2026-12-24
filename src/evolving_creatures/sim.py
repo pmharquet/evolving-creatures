@@ -42,6 +42,8 @@ class BatchSim:
         self.muscle_length = wp.to_torch(d.actuator_length)
         self.sensors = wp.to_torch(d.sensordata)
         self.center_of_mass = wp.to_torch(d.subtree_com)[:, 1]
+        self.body_position = wp.to_torch(d.xpos)
+        self.body_quaternion = wp.to_torch(d.xquat)  # w, x, y, z
         self.site_position = wp.to_torch(d.site_xpos)
         self.site_quaternion = wp.to_torch(d.site_xquat)  # w, x, y, z
         self.overflow = wp.to_torch(d.overflow)
