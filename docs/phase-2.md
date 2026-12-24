@@ -38,8 +38,7 @@ Training writes the median run of the 64, the one whose distance is the score, t
 
 - Gray checkerboard with 50 cm squares, pale horizon, soft shadows.
 - Translucent flesh over blue bones. Muscles go from blue at rest to red at full effort.
-- Brain in pink, reserve in yellow, any other organ as a green ball until its phase gives it a
-  shape.
+- Organs inside the flesh, each taking the room it really has: brain in pink, reserve in yellow.
 - A black dot at the center of mass, and a ring on the ground right below it.
 - Score, weight, distance, speed over the last second, energy left, list of organs.
 
