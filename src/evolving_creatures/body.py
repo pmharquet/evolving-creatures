@@ -81,7 +81,8 @@ def build_model(genome: Genome, ground: str = GROUND, step: float = PHYSICS_STEP
         )
 
     model = mujoco.MjModel.from_xml_string(f"""<mujoco>
-  <option timestep="{step}" integrator="implicitfast" iterations="5" ls_iterations="10"/>
+  <option timestep="{step}" integrator="implicitfast" cone="elliptic"
+    iterations="5" ls_iterations="10"/>
   <worldbody>{ground}{body_xml(genome.segments[0])}</worldbody>
   <tendon>{"".join(tendons)}</tendon>
   <actuator>{"".join(actuators)}</actuator>

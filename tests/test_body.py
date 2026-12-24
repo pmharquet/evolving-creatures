@@ -62,3 +62,20 @@ def test_a_straight_body_does_not_roll_for_free():
     data.qpos[2], data.qvel[1], data.qvel[3] = 0.05, 1.0, -1.0 / 0.05
     mujoco.mj_step(model, data, 4000)
     assert abs(data.qpos[1]) < 3
+
+
+def test_friction_is_the_same_in_every_direction():
+    """A limp body pushed at 2 m/s slides v^2 / 2g, whichever way it lies."""
+    stops = []
+    for angle in np.radians([0, 20, 45]):
+        model = build_model(bent(min=-1, max=1, spring=40))
+        model.opt.iterations, model.opt.ls_iterations = 100, 50
+        data = mujoco.MjData(model)
+        data.qpos[2] = start_height(model)
+        data.qpos[3:7] = np.cos(angle / 2), 0, 0, np.sin(angle / 2)
+        mujoco.mj_step(model, data, 200)
+        data.qvel[:2] = 2.0, 0.0
+        start = data.subtree_com[1, 0]
+        mujoco.mj_step(model, data, 200)
+        stops.append(data.subtree_com[1, 0] - start)
+    np.testing.assert_allclose(stops, 0.2, atol=0.02)
