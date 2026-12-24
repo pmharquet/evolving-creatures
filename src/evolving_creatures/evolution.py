@@ -42,7 +42,8 @@ class Settings:
 class Evolution:
     def __init__(self, archive: Archive, ancestor: Genome, settings: Settings):
         saved = archive.get("settings")
-        if saved not in (None, asdict(settings)):
+        # The number of children reared together depends on the machine, not on the experiment.
+        if saved and saved | {"together": settings.together} != asdict(settings):
             raise SystemExit(f"{archive.folder} was started with other settings: {saved}")
         archive.put("settings", asdict(settings))
         self.archive, self.ancestor, self.settings = archive, ancestor, settings

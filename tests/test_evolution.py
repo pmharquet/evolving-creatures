@@ -1,4 +1,5 @@
 import json
+from dataclasses import replace
 from functools import partial
 
 import pytest
@@ -46,5 +47,7 @@ def test_a_run_can_be_interrupted_and_resumed(tmp_path, monkeypatch):
         shown = Replay.load(archive.replay_path(history[-1]["champion"]))
         assert shown.header["score"]["distance"] == pytest.approx(history[-1]["best"], abs=0.02)
 
+    with Archive(tmp_path) as archive:
+        Evolution(archive, ANCESTOR, replace(TINY, together=2))  # another machine may resume
     with Archive(tmp_path) as archive, pytest.raises(SystemExit, match="other settings"):
         Evolution(archive, ANCESTOR, Settings(seed=1))
