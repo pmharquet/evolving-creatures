@@ -19,7 +19,7 @@ RESTING_ACTION = -1.0  # shifts the network's zero towards relaxed muscles
 
 class FlatGround:
     def __init__(self, genome: Genome, worlds: int, seed: int):
-        self.model = build_model(genome)
+        self.genome, self.model = genome, build_model(genome)
         contacts = 8 + 4 * len(genome.segments)
         self.sim = BatchSim(self.model, worlds, contacts, CONTACT_ROWS * contacts + self.model.njnt)
         self.worlds, self.actions = worlds, self.model.nu

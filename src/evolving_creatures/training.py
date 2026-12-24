@@ -7,6 +7,7 @@ import torch
 from .env import DECISION_TIME, EPISODE_DECISIONS, FlatGround
 from .genome import Genome
 from .ppo import PPO, ActorCritic, PPOConfig
+from .recording import Recorder
 
 WORLDS = 2048
 EVALUATION_WORLDS = 64
@@ -72,6 +73,7 @@ class Score:
     traces: torch.Tensor  # (decision, run) distance in meters, frozen when a run ends
     lengths: torch.Tensor  # decisions lived by each run
     energy: torch.Tensor  # joules spent by each run
+    frames: torch.Tensor | None = None  # (decision, run, value), when recorded
 
     @property
     def distances(self) -> torch.Tensor:
@@ -81,6 +83,11 @@ class Score:
     def distance(self) -> float:
         """The creature's score: the median distance."""
         return self.distances.median().item()
+
+    @property
+    def median_run(self) -> int:
+        """The run whose distance is the score."""
+        return self.distances.median(dim=0).indices.item()
 
     @property
     def forward_share(self) -> float:
@@ -97,21 +104,26 @@ class Score:
 
 
 @torch.no_grad()
-def evaluate(genome: Genome, model: ActorCritic, seed: int = EVALUATION_SEED) -> Score:
+def evaluate(
+    genome: Genome, model: ActorCritic, seed: int = EVALUATION_SEED, record: bool = False
+) -> Score:
     env = FlatGround(genome, EVALUATION_WORLDS, seed)
     alive = torch.ones(env.worlds, dtype=torch.bool, device="cuda")
     lengths = torch.zeros(env.worlds, dtype=torch.int64, device="cuda")
     distance = torch.zeros(env.worlds, device="cuda")
     traces = torch.zeros(EPISODE_DECISIONS, env.worlds, device="cuda")
     spent = torch.zeros(env.worlds, device="cuda")
+    recorder = Recorder(env, EPISODE_DECISIONS) if record else None
     for t in range(EPISODE_DECISIONS):
         _, done = env.step(model.act(env.observe()[0]))
+        if recorder:
+            recorder.capture(t)
         distance = torch.where(alive, env.distance, distance)
         spent += torch.where(alive, env.power * DECISION_TIME, 0.0)
         lengths += alive
         alive &= ~done
         traces[t] = distance
-    return Score(traces, lengths, spent)
+    return Score(traces, lengths, spent, recorder.frames if recorder else None)
 
 
 def live(

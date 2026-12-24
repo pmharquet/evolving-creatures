@@ -26,7 +26,7 @@ def build_model(genome: Genome, ground: str = GROUND, step: float = PHYSICS_STEP
 
     def add_mass(name: str, on: Attachment, mass: float) -> None:
         # Organs weigh on the body but never touch anything.
-        position = _vec(_surface(by_id[on.segment], on))
+        position = _vec(surface_point(by_id[on.segment], on))
         extras[on.segment].append(
             f'<geom name="{name}" type="sphere" size="0.02" mass="{mass}" pos="{position}" '
             'contype="0" conaffinity="0" group="1"/>'
@@ -38,7 +38,7 @@ def build_model(genome: Genome, ground: str = GROUND, step: float = PHYSICS_STEP
             continue
         for name, end in ((f"{organ.id}:start", organ.start), (f"{organ.id}:end", organ.end)):
             add_mass(name, end, organ.mass / 2)
-            position = _vec(_surface(by_id[end.segment], end))
+            position = _vec(surface_point(by_id[end.segment], end))
             extras[end.segment].append(f'<site name="{name}" pos="{position}"/>')
         tendons.append(
             f'<spatial name="{organ.id}" width="0.008">'
@@ -92,7 +92,8 @@ def start_height(model: mujoco.MjModel) -> float:
     return START_GAP - float(lowest.min())
 
 
-def _surface(segment: Segment, point: Attachment) -> tuple[float, float, float]:
+def surface_point(segment: Segment, point: Attachment) -> tuple[float, float, float]:
+    """Position of an attachment in its segment's frame."""
     angle = math.radians(point.side)
     return (
         segment.length * point.at,

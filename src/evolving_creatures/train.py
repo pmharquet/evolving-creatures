@@ -12,8 +12,9 @@ import torch
 import warp as wp
 
 from .genome import Genome
+from .recording import make_replay
 from .replay import replay
-from .training import evaluate, live
+from .training import EVALUATION_SEED, evaluate, live
 
 BLANK_LIFE = 5_000_000
 
@@ -32,7 +33,7 @@ def main() -> None:
         start = time.perf_counter()
         brain = live(genome, args.decisions, seed)
         trained = time.perf_counter()
-        score = evaluate(genome, brain)
+        score = evaluate(genome, brain, record=True)
         result = {
             "creature": genome.id,
             "seed": seed,
@@ -48,6 +49,10 @@ def main() -> None:
         folder = args.output / f"{genome.id}-{seed}"
         folder.mkdir(parents=True, exist_ok=True)
         torch.save(brain.state_dict(), folder / "brain.pt")
+        run = score.median_run
+        frames = score.frames[: score.lengths[run], run].cpu().numpy()
+        shown = {"distance": score.distance, "runs": len(score.distances)}
+        make_replay(genome, frames, EVALUATION_SEED, shown).save(folder / "median.replay")
         (folder / "genome.json").write_text(genome.to_json(), encoding="utf-8")
         # Plain MuJoCo with a five times finer step: a gait that only works in the
         # training physics would fall apart here.
