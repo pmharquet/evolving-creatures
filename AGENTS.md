@@ -16,6 +16,8 @@ The agent maintains this list itself; it does not wait to be asked.
 
 How UI text and docs read. Write the English source.
 
+- Keep phase progress out of `README.md`; it belongs in `docs/phase-N.md`. Why: the user had that section removed. (#4)
+
 ## Simulation and measurements
 
 - Cast eye rays with `GroundRays`, never with MuJoCo Warp's `rangefinder` on a heightfield. Why: the rangefinder took 28 of the 31 ms of a decision. (#1)
