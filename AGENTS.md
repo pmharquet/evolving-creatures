@@ -24,6 +24,8 @@ How UI text and docs read. Write the English source.
 - Judge a gait or a body on the median of at least 64 starts, never on the best of a search. Why: a reflex picked among 2,048 showed 0.257 m/s, but 0.058 over 256 starts. (#2)
 - Replay any new gait with `replay` at a 1 ms step before trusting it. Why: creatures exploit physics flaws, and training runs a coarse 5 ms step. (#2)
 - Give every new ground rolling resistance, as `GROUND` does. Why: without it, a straight body pushed once rolls 60 m for free. (#2)
+- Look up bodies and actuators by name (`model.body(id)`), never by their rank in the genome. Why: MuJoCo lists segments depth first, so replays swapped two limbs. (#3)
+- Test anything that handles bodies on a branched one, not only the ancestor. Why: with two segments, every order is the right one. (#3)
 
 ## Git workflow
 
