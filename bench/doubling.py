@@ -3,7 +3,7 @@
 uv run python bench/doubling.py runs/flat
 
 Selection keeps lucky scores, so the brains of generation 0 and of the living population are
-scored again on new starts. The best of each species also runs with physics five times finer.
+scored again on new starts. The best of each island also runs with physics five times finer.
 """
 
 import argparse
@@ -47,7 +47,7 @@ def main() -> None:
         brains = {c.id: archive.brain_path(c.id) for group in groups.values() for c in group}
     best = {}
     for creature in sorted(groups["now"], key=lambda c: c.score):
-        best[creature.species] = creature
+        best[creature.island] = creature
     with ProcessPoolExecutor(args.together, get_context("spawn")) as pool:
         waiting = {
             name: [pool.submit(again, c.genome, brains[c.id]) for c in group]

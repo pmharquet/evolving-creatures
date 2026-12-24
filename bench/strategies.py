@@ -1,33 +1,37 @@
-"""How many lasting species does a run have, and do they get by in different ways?
+"""Do islands grow lasting species, that get by in different ways and do best at home?
 
-uv run python bench/strategies.py runs/courses
+uv run python bench/strategies.py runs/islands
 
-A species lasts if it kept its places for at least 10 generations and still has them. Two
-species have different strategies if their bodies differ by a limb or a muscle, and if at
-least two of these differ by half or more between their best members: strokes per second,
-speed, joules per meter, share of the time segments touch the ground.
+The best of each island is studied. Its species lasts if its ancestors have lived there for at
+least 10 generations: a lineage that a migrant replaced starts again from zero. Two species have
+different strategies if their bodies differ by a limb or a muscle, and if at least two of these
+differ by half or more: strokes per second, speed, joules per meter, share of the time segments
+touch the ground. All run the same courses, made of every kind of block, so that the ground
+cannot explain a difference. Then each one visits every island, as biologists do with plants.
 """
 
 import argparse
 import itertools
 import json
+from collections import Counter
+from concurrent.futures import ProcessPoolExecutor
+from multiprocessing import get_context
 from pathlib import Path
 
-import numpy as np
 import torch
 import warp as wp
 
 from evolving_creatures.archive import Archive, Creature
 from evolving_creatures.brain import Brain
+from evolving_creatures.course import KINDS
 from evolving_creatures.genome import Genome
 from evolving_creatures.sim import DECISION_TIME, rotate
-from evolving_creatures.species import structure
 from evolving_creatures.terrain import Terrain
 from evolving_creatures.training import EVALUATION_SEED, Score, courses, evaluate
 
 LASTING = 10  # generations
 CONTRAST = 1.5
-FRESH_COURSES = 9_999  # never used by any generation
+FRESH = EVALUATION_SEED + 9_999  # courses never used by any generation
 TOUCHING = 0.005  # m
 
 
@@ -61,27 +65,31 @@ def gait(genome: Genome, score: Score, ground: Terrain) -> dict[str, float]:
     }
 
 
-def study(best: Creature, brain: Brain, kinds: tuple[str, ...]) -> dict:
-    seed = EVALUATION_SEED + FRESH_COURSES
-    drawn = courses(seed, kinds)
-    score = evaluate(best.genome, brain, seed, record=True, kinds=kinds)
-    first = np.array([course.kinds[0] for course in drawn])
-    reach = {
-        kind: round(score.distances[torch.from_numpy(first == kind).cuda()].median().item(), 2)
-        for kind in kinds
-        if (first == kind).any()
-    }
+def study(genome: Genome, brain: Path) -> dict:
+    wp.config.log_level = wp.LOG_WARNING
+    score = evaluate(genome, Brain.load(brain), FRESH, record=True, kinds=KINDS)
+    parents = {s.parent for s in genome.segments}
+    body = Counter(segment=len(genome.segments), limb=0)
+    body["limb"] = sum(s.id not in parents for s in genome.segments)
+    body.update(organ.type for organ in genome.organs)
     return {
-        "distance": round(score.distance, 2),
-        "body": {k: v for k, v in sorted(_counts(best.genome).items()) if v},
-        "gait": gait(best.genome, score, Terrain(drawn)),
-        "distance by first block": reach,
+        "distance on every kind of ground": round(score.distance, 2),
+        "body": dict(sorted(body.items())),
+        "gait": gait(genome, score, Terrain(courses(FRESH, KINDS))),
     }
 
 
-def _counts(genome: Genome) -> dict[str, int]:
-    parts = structure(genome)
-    return {k: round(v if k in ("segment", "limb") else 2 * v) for k, v in parts.items()}
+def visit(genome: Genome, brain: Path, kinds: tuple[str, ...]) -> float:
+    wp.config.log_level = wp.LOG_WARNING
+    return round(evaluate(genome, Brain.load(brain), FRESH, kinds=kinds).distance, 2)
+
+
+def settled(creature: Creature, family: dict[str, Creature]) -> int:
+    """Generation since which its line of ancestors has lived on its island."""
+    parent = family.get(creature.genome.parent)
+    while parent and parent.island == creature.island:
+        creature, parent = parent, family.get(parent.genome.parent)
+    return creature.genome.generation
 
 
 def different(a: dict, b: dict) -> bool:
@@ -96,29 +104,56 @@ def different(a: dict, b: dict) -> bool:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path)
+    parser.add_argument("--together", type=int, default=3)
     args = parser.parse_args()
-    wp.config.log_level = wp.LOG_WARNING
     with Archive(args.folder) as archive:
-        kinds = tuple(archive.get("settings")["kinds"])
+        islands = {k: tuple(v) for k, v in archive.get("settings")["islands"].items()}
         last = len(archive.get("history")) - 1
+        family = {c.id: c for c in archive.creatures()}
+        best: dict[str, Creature] = {}
+        for creature in sorted(archive.population(), key=lambda c: c.score):
+            best[creature.island] = creature
+        brains = {c.id: archive.brain_path(c.id) for c in best.values()}
+
+    with ProcessPoolExecutor(args.together, get_context("spawn")) as pool:
+        studies = {i: pool.submit(study, c.genome, brains[c.id]) for i, c in best.items()}
+        visits = {
+            i: {to: pool.submit(visit, c.genome, brains[c.id], islands[to]) for to in islands}
+            for i, c in best.items()
+        }
         found = {}
-        for species in archive.species():
-            members = [c for c in archive.population() if c.species == species.id]
-            if species.ended is not None or last - species.born < LASTING or not members:
-                continue
-            best = max(members, key=lambda c: c.score)
-            brain = Brain.load(archive.brain_path(best.id))
-            found[species.id] = {"since": species.born, "best": best.id} | study(best, brain, kinds)
-            print(species.id, json.dumps(found[species.id]), flush=True)
+        for island, creature in best.items():
+            since = settled(creature, family)
+            reach = {to: run.result() for to, run in visits[island].items()}
+            found[island] = {"best": creature.id, "since": since, "distance by island": reach}
+            found[island] |= studies[island].result()
+            print(island, json.dumps(found[island]), flush=True)
+
+    lasting = [i for i, species in found.items() if last - species["since"] >= LASTING]
     # The largest group in which every pair differs.
     groups = (
         group
-        for size in range(len(found), 0, -1)
-        for group in itertools.combinations(found, size)
+        for size in range(len(lasting), 0, -1)
+        for group in itertools.combinations(lasting, size)
         if all(different(found[a], found[b]) for a, b in itertools.combinations(group, 2))
     )
     group = next(groups, ())
-    print(json.dumps({"lasting": len(found), "different strategies": len(group), "species": group}))
+    at_home = [
+        i for i in found
+        if found[i]["distance by island"][i]
+        == max(other["distance by island"][i] for other in found.values())
+    ]  # fmt: skip
+    print(
+        json.dumps(
+            {
+                "generation": last,
+                "lasting": lasting,
+                "different strategies": len(group),
+                "species": group,
+                "best on their own island": at_home,
+            }
+        )
+    )
 
 
 if __name__ == "__main__":
