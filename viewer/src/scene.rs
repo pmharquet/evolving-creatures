@@ -64,6 +64,14 @@ pub fn muscle_color(activation: f32) -> Color {
     AT_REST.mix(&AT_WORK, activation.clamp(0.0, 1.0)).into()
 }
 
+fn organ_color(kind: &str) -> Color {
+    match kind {
+        "brain" => Color::srgb(0.93, 0.55, 0.65),
+        "reserve" => Color::srgb(0.96, 0.75, 0.20),
+        _ => Color::srgb(0.35, 0.70, 0.45),
+    }
+}
+
 pub fn spawn_creature(
     mut commands: Commands,
     replay: Res<CurrentReplay>,
@@ -142,20 +150,28 @@ pub fn spawn_creature(
             continue;
         }
         let place = Transform::from_translation(anchors[0].position.into());
-        let (mesh, color, size) = match organ.kind.as_str() {
-            "brain" => (ball.clone(), Color::srgb(0.93, 0.55, 0.65), Vec3::splat(0.03)),
-            "reserve" => (
-                meshes.add(Cuboid::new(1.0, 1.0, 1.0)),
-                Color::srgb(0.96, 0.75, 0.20),
-                Vec3::new(0.09, 0.05, 0.05),
-            ),
-            // Organs of later phases stay visible until they get a shape of their own.
-            _ => (ball.clone(), Color::srgb(0.35, 0.70, 0.45), Vec3::splat(0.025)),
-        };
+        let color = organ_color(&organ.kind);
+        if let Some(&room) = header.rooms.get(&organ.id) {
+            // Inside the translucent flesh, as long as the room it takes along the bone.
+            let radius = 0.7 * header.genome.segments[anchors[0].segment].radius;
+            let round = radius.min(room / 2.0);
+            commands.spawn((
+                Mesh3d(meshes.add(Capsule3d::new(round, room - 2.0 * round))),
+                MeshMaterial3d(plain(color)),
+                place.with_rotation(Quat::from_rotation_z(-FRAC_PI_2)).with_scale(Vec3::new(
+                    radius / round,
+                    0.96,
+                    radius / round,
+                )),
+                ChildOf(segments[anchors[0].segment]),
+            ));
+            continue;
+        }
+        // Organs of later phases stay visible until they get a shape of their own.
         commands.spawn((
-            Mesh3d(mesh),
+            Mesh3d(ball.clone()),
             MeshMaterial3d(plain(color)),
-            place.with_scale(size),
+            place.with_scale(Vec3::splat(0.025)),
             ChildOf(segments[anchors[0].segment]),
         ));
     }

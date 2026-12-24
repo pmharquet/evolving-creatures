@@ -17,6 +17,9 @@ pub struct Header {
     pub energy: f32,
     /// Where each organ sits, by organ id: two points for a muscle, one for the others.
     pub anchors: HashMap<String, Vec<Anchor>>,
+    /// Length of the slice that each inner organ fills in its segment, by organ id.
+    #[serde(default)]
+    pub rooms: HashMap<String, f32>,
     pub score: Score,
 }
 

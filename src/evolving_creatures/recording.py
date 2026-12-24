@@ -24,7 +24,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from .body import surface_point
+from .body import locate
 from .genome import Genome
 
 MAGIC = b"EVOPLAY1"
@@ -82,11 +82,14 @@ def make_replay(genome: Genome, frames: np.ndarray, seed: int, score: dict) -> R
     order = {s.id: i for i, s in enumerate(genome.segments)}
 
     def anchor(end) -> dict:
-        point = surface_point(genome.segments[order[end.segment]], end)
+        point = locate(genome.segments[order[end.segment]], end)
         return {"segment": order[end.segment], "position": list(point)}
 
     # Resolved here so that the viewer never has to know how bodies are built.
     anchors = {organ.id: [anchor(end) for end in organ.ends] for organ in genome.organs}
+    # Lengths, in meters, of the slices that organs fill inside their segment.
+    homes = [(o, genome.segments[order[o.on.segment]]) for o in genome.organs if o.volume]
+    rooms = {organ.id: home.length * home.share(organ) for organ, home in homes}
     header = {
         "genome": json.loads(genome.to_json()),
         "course_seed": seed,
@@ -94,6 +97,7 @@ def make_replay(genome: Genome, frames: np.ndarray, seed: int, score: dict) -> R
         "mass": genome.mass,
         "energy": genome.energy,
         "anchors": anchors,
+        "rooms": rooms,
         "score": score,
     }
     return Replay(header, frames)
