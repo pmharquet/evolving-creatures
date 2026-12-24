@@ -18,13 +18,13 @@ def test_ppo_learns_to_copy_its_observation():
 
     def error() -> float:
         x = torch.linspace(-1, 1, 21)[:, None]
-        return (model.act(x) - x).abs().mean().item()
+        return (model.act(x)[0] - x).abs().mean().item()
 
     before = error()
     for _ in range(60):
         obs = torch.rand(9, 256, 1) * 2 - 1
         with torch.no_grad():
-            mean = model.act(obs[:8])
+            mean = model.act(obs[:8])[0]
             actions = mean + model.log_std.exp() * torch.randn_like(mean)
         rewards = -(actions - obs[:8]).square().squeeze(-1)
         ppo.update(obs[:8], obs, actions, rewards, torch.ones(8, 256))
@@ -38,12 +38,12 @@ def test_the_first_lesson_does_not_erase_a_strong_reflex():
         model.actor[-1].weight.data.mul_(3000)  # orders about ten times full effort
         obs = torch.randn(9, 512, 5)
         with torch.no_grad():
-            before, std = model.act(obs[:8]), model.log_std.exp()
+            before, std = model.act(obs[:8])[0], model.log_std.exp()
             actions = before + std * torch.randn_like(before)
         rewards = -(actions - before).squeeze(-1)
         PPO(model, config).update(obs[:8], obs, actions, rewards, torch.zeros(8, 512))
         with torch.no_grad():
-            return ((model.act(obs[:8]) - before) / std).square().mean().item() / 2
+            return ((model.act(obs[:8])[0] - before) / std).square().mean().item() / 2
 
     assert moved(PPOConfig()) < 0.5
     assert moved(PPOConfig(first_lr=1e-3, stride=1e9)) > 5  # what a fixed rate does
