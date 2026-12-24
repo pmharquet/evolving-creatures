@@ -18,6 +18,7 @@ INSIDE = 8  # spheres tried in each half of a capsule, besides its two ends
 HALVINGS = 3  # of the space between them, around the best one
 BUMP = 1e-4  # m; how far ground must rise between the ends to be worth its own contact
 CONTACTS = 4  # at most for one capsule
+Row = wp.types.vector(length=2 * INSIDE, dtype=float)
 
 
 @wp.struct
@@ -157,18 +158,26 @@ def _touch(
     gaps[1] = _gap(relief, lane, start + along, capsule.radius)
     first, last = gaps[0][3], gaps[1][3]
     space = 0.5 / float(INSIDE)
+    row = Row()
+    for k in range(2 * INSIDE):
+        row[k] = _gap(relief, lane, start + (float(k) + 0.5) * space * along, capsule.radius)[3]
     for half in range(2):
-        # Where the ground rises the most above the line between both ends.
+        # The deepest place that is deeper than what surrounds it. Without any, an end is deepest.
         low = 0.5 * float(half)
-        rise, best, here = wp.float32(BUMP), wp.float32(-1.0), wp.vec4()
-        for k in range(INSIDE):
-            place = low + (float(k) + 0.5) * space
-            gap = _gap(relief, lane, start + place * along, capsule.radius)
-            above = first + place * (last - first) - gap[3]
-            if above > rise:
-                rise, best, here = above, place, gap
+        depth, best = wp.float32(1e6), wp.float32(-1.0)
+        for k in range(half * INSIDE, (half + 1) * INSIDE):
+            before, after = first, last
+            if k > 0:
+                before = row[k - 1]
+            if k < 2 * INSIDE - 1:
+                after = row[k + 1]
+            place = (float(k) + 0.5) * space
+            above = first + place * (last - first) - row[k]
+            if above > BUMP and row[k] <= wp.min(before, after) and row[k] < depth:
+                depth, best = row[k], place
         if best < 0.0:
             continue
+        here = _gap(relief, lane, start + best * along, capsule.radius)
         reach = wp.float32(space)
         for _ in range(HALVINGS):
             reach = 0.5 * reach
@@ -176,9 +185,8 @@ def _touch(
             for side in range(2):
                 place = wp.clamp(around + (2.0 * float(side) - 1.0) * reach, low, low + 0.5)
                 gap = _gap(relief, lane, start + place * along, capsule.radius)
-                above = first + place * (last - first) - gap[3]
-                if above > rise:
-                    rise, best, here = above, place, gap
+                if gap[3] < depth:
+                    depth, best, here = gap[3], place, gap
         gaps[2 + half] = here
         places[2 + half] = best
     if places[2] >= 0.0 and places[3] >= 0.0 and places[3] - places[2] < 0.5 * space:

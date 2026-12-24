@@ -80,7 +80,7 @@ def test_contacts_are_the_nearest_points_of_rough_ground():
     worlds, geoms, dist, pos, frame = contacts_of(world)
     centers, turns = sim.data.geom_xpos.numpy(), sim.data.geom_xquat.numpy()
     origins, errors = world.origin.cpu().numpy(), []
-    grid = np.arange(-0.15, 0.1501, 0.005)
+    grid = np.arange(-0.07, 0.0701, 0.0025)  # no contact is further from the bone
     dx, dy = np.meshgrid(grid, grid)
     for w in range(WORLDS):
         for geom in np.flatnonzero(model.geom_type == 3):
