@@ -1,11 +1,14 @@
 from dataclasses import replace
 
+import numpy as np
 import torch
 
-from creatures import BRANCHED
+from creatures import ANCESTOR, BRANCHED
 from evolving_creatures.brain import Brain, Wiring, blank, inherit
 from evolving_creatures.genome import Attachment
 from evolving_creatures.genome import Brain as BrainOrgan
+from evolving_creatures.mutation import Mutator, _attempt
+from evolving_creatures.symmetry import Symmetry
 
 PARENT = Wiring(
     senses=("a.angle", "b.angle", "energy"),
@@ -69,6 +72,25 @@ def test_lost_organs_take_their_connections_away():
     kept = [*range(16), *range(48, 80)]
     torch.testing.assert_close(new[0].weight, old[0].weight[kept][:, [1]])
     torch.testing.assert_close(new[4].weight, old[4].weight[[1]][:, kept])
+
+
+def test_a_symmetric_body_acts_as_its_mirror_image():
+    from evolving_creatures.env import FlatGround
+
+    genome = ANCESTOR
+    for seed in range(40):  # until it has twin limbs moved by twin muscles
+        genome = _attempt(
+            Mutator(f"x{seed}", np.random.default_rng(seed)), Mutator.add_segment, ANCESTOR
+        )
+        if genome and Symmetry.of(genome) and len(genome.muscles) == 3:
+            break
+    wiring = FlatGround(genome, worlds=1, seed=0).wiring
+    senses, muscles = (list(side) for side in wiring.mirror)
+    assert sorted(senses) == list(range(len(wiring.senses))) and senses != sorted(senses)
+    assert [wiring.outputs.index(m) for m in ("m1",)] == [muscles[wiring.outputs.index("m1")]]
+    model, x = trained(wiring).model(), torch.randn(50, len(senses))
+    torch.testing.assert_close(model.act(x[:, senses]), model.act(x)[:, muscles])
+    assert FlatGround(BRANCHED, worlds=1, seed=0).wiring.mirror is None
 
 
 def test_wiring_names_follow_the_simulator():

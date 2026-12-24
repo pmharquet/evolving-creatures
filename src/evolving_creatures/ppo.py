@@ -59,7 +59,11 @@ def mlp(inputs: int, hidden: int, outputs: int) -> nn.Sequential:
 
 
 class ActorCritic(nn.Module):
-    """The creature keeps the actor; the critic only exists during training."""
+    """The creature keeps the actor; the critic only exists during training.
+
+    A symmetric body gets a symmetric brain: seeing its mirror image, it acts as its mirror
+    image. Otherwise the slightest preference for one side makes it walk in circles.
+    """
 
     def __init__(
         self,
@@ -69,6 +73,7 @@ class ActorCritic(nn.Module):
         brains: int,
         critic_hidden: int = 128,
         initial_std: float = 0.6,
+        mirror: tuple[tuple[int, ...], tuple[int, ...]] | None = None,
     ):
         super().__init__()
         self.obs_norm = RunningNorm(obs)
@@ -76,19 +81,33 @@ class ActorCritic(nn.Module):
         self.actor = mlp(obs, BASE_NEURONS + NEURONS_PER_BRAIN * brains, actions)
         self.critic = mlp(state, critic_hidden, 1)
         self.log_std = nn.Parameter(torch.full((actions,), math.log(initial_std)))
+        self.symmetric = mirror is not None
+        senses, muscles = mirror or (range(obs), range(actions))
+        self.register_buffer("other_senses", torch.tensor(senses), persistent=False)
+        self.register_buffer("other_muscles", torch.tensor(muscles), persistent=False)
         with torch.no_grad():
             self.actor[-1].weight.mul_(0.01)
             self.actor[-1].bias.zero_()
 
     def act(self, obs: torch.Tensor) -> torch.Tensor:
-        return self.actor(self.obs_norm(obs))
+        action = self.actor(self.obs_norm(obs))
+        if not self.symmetric:
+            return action
+        image = self.actor(self.obs_norm(obs[..., self.other_senses]))
+        return (action + image[..., self.other_muscles]) / 2
+
+    @property
+    def spread(self) -> torch.Tensor:
+        """Log of the exploration noise of each muscle, the same for twins."""
+        return (self.log_std + self.log_std[self.other_muscles]) / 2
 
     def value(self, state: torch.Tensor) -> torch.Tensor:
         return self.critic(self.state_norm(state)).squeeze(-1)
 
     def log_prob(self, mean: torch.Tensor, action: torch.Tensor) -> torch.Tensor:
-        z = (action - mean) * torch.exp(-self.log_std)
-        return (-0.5 * (z.square() + 1.8378770664093453) - self.log_std).sum(-1)
+        spread = self.spread
+        z = (action - mean) * torch.exp(-spread)
+        return (-0.5 * (z.square() + 1.8378770664093453) - spread).sum(-1)
 
 
 def gae(

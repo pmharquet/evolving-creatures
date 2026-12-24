@@ -8,6 +8,7 @@ from .body import CONTACT_ROWS, PHYSICS_STEP, build_model, start_height
 from .brain import Wiring
 from .genome import Genome
 from .sim import DECISION_TIME, BatchSim
+from .symmetry import Symmetry
 
 EPISODE_DECISIONS = 3000  # 60 s
 EFFORT = 0.02  # W per newton of activated muscle
@@ -77,7 +78,30 @@ class FlatGround:
         senses += ["energy"]
         states = [*senses, *(f"root.{i}" for i in range(11)), "age"]
         brains = [b.id for b in self.genome.brains]
-        return Wiring(tuple(senses), tuple(states), tuple(muscles), tuple(brains))
+        return Wiring(
+            tuple(senses), tuple(states), tuple(muscles), tuple(brains), self._mirror(senses)
+        )
+
+    def _mirror(self, senses: list[str]) -> tuple[tuple[int, ...], tuple[int, ...]] | None:
+        twins = Symmetry.of(self.genome)
+        if twins is None:
+            return None
+        parents = {s.id: s.parent for s in self.genome.segments}
+        others = dict(twins.organs)
+        for segment, twin in twins.segments.items():
+            # The hinge between two twins is in the middle: it is its own mirror image.
+            between = twin == parents[segment] or segment == parents[twin]
+            others[segment] = segment if between else twin
+        muscles = [m.id for m in self.genome.muscles]
+
+        def other(sense: str) -> str:
+            part, _, kind = sense.partition(".")
+            return f"{others[part]}.{kind}" if part in others else sense
+
+        return (
+            tuple(senses.index(other(s)) for s in senses),
+            tuple(muscles.index(others[m]) for m in muscles),
+        )
 
     def step(self, action: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         """Advance every world by one decision; returns rewards and ended episodes."""

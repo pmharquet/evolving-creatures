@@ -21,6 +21,8 @@ class Wiring:
     states: tuple[str, ...]  # what the critic sees
     outputs: tuple[str, ...]
     brains: tuple[str, ...]
+    # Positions of the same senses and outputs on the other side of a symmetric body.
+    mirror: tuple[tuple[int, ...], tuple[int, ...]] | None = None
 
     @property
     def neurons(self) -> tuple[str, ...]:
@@ -57,7 +59,12 @@ class Brain:
 def blank(wiring: Wiring, initial_std: float = 0.6) -> ActorCritic:
     w = wiring
     return ActorCritic(
-        len(w.senses), len(w.states), len(w.outputs), len(w.brains), initial_std=initial_std
+        len(w.senses),
+        len(w.states),
+        len(w.outputs),
+        len(w.brains),
+        initial_std=initial_std,
+        mirror=w.mirror,
     )
 
 

@@ -44,7 +44,7 @@ class Trainer:
 
     @torch.no_grad()
     def collect(self) -> None:
-        std = self.model.log_std.exp()
+        std = self.model.spread.exp()
         for t in range(self.config.horizon):
             self.obs[t], self.states[t] = self.env.observe()
             mean = self.model.act(self.obs[t])
