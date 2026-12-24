@@ -1,5 +1,6 @@
 """PPO with a small actor and a larger critic that sees privileged state."""
 
+import math
 from dataclasses import dataclass
 
 import torch
@@ -11,7 +12,7 @@ NEURONS_PER_BRAIN = 32
 
 @dataclass(frozen=True)
 class PPOConfig:
-    horizon: int = 24
+    horizon: int = 48
     epochs: int = 4
     minibatches: int = 4
     gamma: float = 0.99
@@ -19,8 +20,10 @@ class PPOConfig:
     clip: float = 0.2
     entropy: float = 0.003
     value_coef: float = 0.5
-    lr: float = 3e-4
+    lr: float = 1e-3
     max_grad_norm: float = 1.0
+    initial_std: float = 0.6
+    noise_memory: float = 0.9  # share of the exploration noise kept from one decision to the next
 
 
 class RunningNorm(nn.Module):
@@ -58,13 +61,21 @@ def mlp(inputs: int, hidden: int, outputs: int) -> nn.Sequential:
 class ActorCritic(nn.Module):
     """The creature keeps the actor; the critic only exists during training."""
 
-    def __init__(self, obs: int, state: int, actions: int, brains: int, critic_hidden: int = 128):
+    def __init__(
+        self,
+        obs: int,
+        state: int,
+        actions: int,
+        brains: int,
+        critic_hidden: int = 128,
+        initial_std: float = 0.6,
+    ):
         super().__init__()
         self.obs_norm = RunningNorm(obs)
         self.state_norm = RunningNorm(state)
         self.actor = mlp(obs, BASE_NEURONS + NEURONS_PER_BRAIN * brains, actions)
         self.critic = mlp(state, critic_hidden, 1)
-        self.log_std = nn.Parameter(torch.full((actions,), -0.5))
+        self.log_std = nn.Parameter(torch.full((actions,), math.log(initial_std)))
         with torch.no_grad():
             self.actor[-1].weight.mul_(0.01)
             self.actor[-1].bias.zero_()
