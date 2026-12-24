@@ -20,7 +20,9 @@ class PPOConfig:
     clip: float = 0.2
     entropy: float = 0.003
     value_coef: float = 0.5
-    lr: float = 1e-3
+    lr: float = 1e-3  # of the critic; the actor's adjusts itself
+    first_lr: float = 5e-5
+    stride: float = 0.02  # how far one update should move the behavior, as a KL divergence
     max_grad_norm: float = 1.0
     initial_std: float = 0.6
     noise_memory: float = 0.9  # share of the exploration noise kept from one decision to the next
@@ -145,8 +147,10 @@ class PPO:
     def __init__(self, model: ActorCritic, config: PPOConfig):
         self.model = model
         self.config = config
-        fused = next(model.parameters()).is_cuda
-        self.optimizer = torch.optim.Adam(model.parameters(), lr=config.lr, fused=fused)
+        critic = list(model.critic.parameters())
+        actor = [*model.actor.parameters(), model.log_std]
+        groups = [{"params": actor, "lr": config.first_lr}, {"params": critic}]
+        self.optimizer = torch.optim.Adam(groups, lr=config.lr, fused=critic[0].is_cuda)
 
     def update(
         self,
@@ -164,7 +168,8 @@ class PPO:
             returns = advantages + values[:-1].flatten()
             obs, states = obs.flatten(0, 1), states[:-1].flatten(0, 1)
             actions = actions.flatten(0, 1)
-            old_log_prob = model.log_prob(model.act(obs), actions)
+            old_mean, old_spread = model.act(obs), model.spread
+            old_log_prob = model.log_prob(old_mean, actions)
 
         size = obs.shape[0] // cfg.minibatches
         for _ in range(cfg.epochs):
@@ -173,9 +178,11 @@ class PPO:
                 idx = order[k * size : (k + 1) * size]
                 adv = advantages[idx]
                 adv = (adv - adv.mean()) / (adv.std() + 1e-8)
-                ratio = (
-                    model.log_prob(model.act(obs[idx]), actions[idx]) - old_log_prob[idx]
-                ).exp()
+                mean = model.act(obs[idx])
+                with torch.no_grad():
+                    moved = (mean - old_mean[idx]) * torch.exp(-old_spread)
+                    self.adjust(moved.square().sum(-1).mean().item() / 2)
+                ratio = (model.log_prob(mean, actions[idx]) - old_log_prob[idx]).exp()
                 policy_loss = -torch.min(
                     ratio * adv, ratio.clamp(1 - cfg.clip, 1 + cfg.clip) * adv
                 ).mean()
@@ -185,3 +192,15 @@ class PPO:
                 loss.backward()
                 nn.utils.clip_grad_norm_(model.parameters(), cfg.max_grad_norm)
                 self.optimizer.step()
+
+    def adjust(self, moved: float) -> None:
+        """Slow down when the behavior changes too much, speed up when it hardly does.
+
+        How much a step changes depends on the reflex a creature was born with. At a fixed
+        rate, the first update erased the strongest ones for good.
+        """
+        actor = self.optimizer.param_groups[0]
+        if moved > 2 * self.config.stride:
+            actor["lr"] = max(actor["lr"] / 1.5, 1e-6)
+        elif moved < self.config.stride / 2:
+            actor["lr"] = min(actor["lr"] * 1.5, 3e-3)
