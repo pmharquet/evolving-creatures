@@ -3,7 +3,8 @@
 uv run python bench/doubling.py runs/flat
 
 Selection keeps lucky scores, so the brains of generation 0 and of the living population are
-scored again on new starts. The best three also run with physics five times finer.
+scored again on new starts. Newcomers still in the shelter are counted apart. The best three also
+run with physics five times finer.
 """
 
 import argparse
@@ -18,6 +19,7 @@ import warp as wp
 from evolving_creatures.archive import Archive
 from evolving_creatures.body import PHYSICS_STEP
 from evolving_creatures.brain import Brain
+from evolving_creatures.evolution import Settings, groups
 from evolving_creatures.genome import Genome
 from evolving_creatures.life import FINE_DECISIONS, FINE_STEP
 from evolving_creatures.training import EVALUATION_SEED, evaluate
@@ -45,14 +47,22 @@ def main() -> None:
     args = parser.parse_args()
 
     with Archive(args.folder) as archive:
-        groups = {"start": archive.creatures("generation = 0"), "now": archive.population()}
-        kinds = tuple(archive.get("settings")["ground"])
-        brains = {c.id: archive.brain_path(c.id) for group in groups.values() for c in group}
-    best = sorted(groups["now"], key=lambda c: -c.score)[:3]
+        # Runs made before the shelter do not mention it.
+        settings, living = (
+            Settings(**{"newcomers": 0} | archive.get("settings")),
+            archive.population(),
+        )
+        now, shelter = groups(living, max(c.genome.generation for c in living), settings)
+        compared = {"start": archive.creatures("generation = 0"), "now": now}
+        if shelter:
+            compared["shelter"] = shelter
+        kinds = tuple(settings.ground)
+        brains = {c.id: archive.brain_path(c.id) for group in compared.values() for c in group}
+    best = sorted(now, key=lambda c: -c.score)[:3]
     with ProcessPoolExecutor(args.together, get_context("spawn")) as pool:
         waiting = {
             name: [pool.submit(again, c.genome, brains[c.id], kinds) for c in group]
-            for name, group in groups.items()
+            for name, group in compared.items()
         }
         steps = {
             c.id: [
@@ -65,15 +75,13 @@ def main() -> None:
         finer = {name: [run.result() for run in runs] for name, runs in steps.items()}
 
     medians = {name: round(statistics.median(v), 2) for name, v in scores.items()}
-    selected = {n: round(statistics.median(c.score for c in g), 2) for n, g in groups.items()}
+    selected = {n: round(statistics.median(c.score for c in g), 2) for n, g in compared.items()}
     result = {
         "medians when selected": selected,
         "medians on new starts": medians,
         "ratio": round(medians["now"] / medians["start"], 2),
         "20 s at 5 ms and 1 ms": finer,
-        "start": sorted(scores["start"]),
-        "now": sorted(scores["now"]),
-    }
+    } | {name: sorted(values) for name, values in scores.items()}
     print(json.dumps(result))
 
 
