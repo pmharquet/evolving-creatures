@@ -1,10 +1,11 @@
-"""The genome: a tree of segments carrying organs, stored as JSON.
+"""The genome: a tree of blocks, the muscles that move them and what they sense, as JSON.
 
-It is enough to rebuild the body, the network's inputs and outputs, and its size. Every
-segment and organ keeps its id from parent to child, so that brain weights can follow it.
+It is enough to rebuild the body and the network's inputs and outputs. Every part keeps its id
+from parent to child, so that brain weights can follow it.
 
-Each segment is a capsule along its own x axis, starting at its joint. Directions and joint
-axes are written in the parent's frame; angles are in degrees.
+A block lies along its own x axis, from the joint that holds it: its size is its length, width
+and height. Directions are written in the frame of the block that carries the part; angles are
+in degrees. Places on a block go from -1 to 1 along each of its three sizes.
 """
 
 import json
@@ -13,15 +14,15 @@ from collections import Counter
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-MAX_SEGMENTS = 12
+MAX_BLOCKS = 12
 MAX_MUSCLES = 24
-MAX_BRAINS = 8
 MAX_EYES = 4
 MAX_MASS = 30.0
 
-DENSITY = 0.5 / (math.pi * 0.05**2 * (0.4 + 4 / 3 * 0.05))  # the ancestor's segments weigh 0.5 kg
-SEGMENT_POWER = 0.2
-START_ENERGY = 500.0
+DENSITY = 200.0  # kg/m3; blocks take more room than the flesh they stand for
+MUSCLE_MASS = 0.0005  # kg per newton
+BLOCK_POWER = 0.2  # W
+ENERGY = 500.0  # J per kilogram, at the start of a life
 
 Vector = tuple[float, float, float]
 
@@ -32,248 +33,166 @@ class InvalidGenome(ValueError):
 
 @dataclass(frozen=True)
 class Joint:
-    """A hinge with a passive spring that pulls back to the rest direction."""
+    """A hinge on the surface of the parent, with a spring that pulls back to rest."""
 
+    at: Vector  # on the parent's surface: at least one coordinate is -1 or 1
+    direction: Vector  # of the block at rest
     axis: Vector
-    direction: Vector = (1.0, 0.0, 0.0)  # of the child at rest
-    at: float = 1.0  # along the parent, from 0 to 1
-    min: float = -60.0
-    max: float = 60.0
-    spring: float = 2.0  # N·m/rad
+    roll: float = 0.0  # of the block around its own length
+    min: float = -45.0
+    max: float = 45.0
+    spring: float = 4.0  # N·m/rad
 
 
 @dataclass(frozen=True)
-class Segment:
+class Block:
     id: str
-    length: float
-    radius: float
+    size: Vector  # length, width, height, in meters
     parent: str | None = None
     joint: Joint | None = None
+    power = BLOCK_POWER
 
     @property
     def mass(self) -> float:
-        return DENSITY * math.pi * self.radius**2 * (self.length + 4 / 3 * self.radius)
-
-    def share(self, organ: "Organ") -> float:
-        """Share of the segment's length that an organ takes inside it."""
-        return organ.volume / (math.pi * self.radius**2 * self.length)
-
-
-@dataclass(frozen=True)
-class Attachment:
-    """A point of a segment, on its skin or on its bone."""
-
-    segment: str
-    at: float  # along the segment, from 0 to 1
-    side: float | None = 0.0  # around the segment: 0 is up, 90 is left, None is inside
+        """Of its flesh alone, without muscles."""
+        return DENSITY * math.prod(self.size)
 
 
 @dataclass(frozen=True)
 class Muscle:
-    """Pulls between two points on the skin of two segments. It cannot push."""
+    """Runs from bone to bone over the joint that holds a block. It pulls and cannot push."""
 
-    volume = 0.0
-    inside = False
     id: str
-    start: Attachment
-    end: Attachment
+    block: str
+    start: float  # along the parent's bone, from the joint (0) to the far end (1)
+    end: float  # along the block's bone, likewise
+    side: float  # around the block's bone: 0 is its left, 90 its top
     force: float  # N, at full activation
-    type: str = field(default="muscle", init=False)
-
-    @property
-    def ends(self) -> tuple[Attachment, ...]:
-        return (self.start, self.end)
+    power = 0.1
 
     @property
     def mass(self) -> float:
-        return 0.001 * self.force
-
-    @property
-    def power(self) -> float:
-        return 0.1
+        return MUSCLE_MASS * self.force
 
 
 @dataclass(frozen=True)
-class _Inner:
-    """An organ housed in a segment, where it takes the room its weight in flesh would."""
+class Eye:
+    """A fan of 8 rays, 5 m long, that tells how far things are and whether they are water.
+
+    It looks straight away from the surface it is on.
+    """
 
     id: str
-    on: Attachment
-    inside = True
-
-    @property
-    def ends(self) -> tuple[Attachment, ...]:
-        return (self.on,)
-
-    @property
-    def volume(self) -> float:
-        return self.mass / DENSITY
-
-
-@dataclass(frozen=True)
-class _Outer:
-    """An organ on the skin of a segment."""
-
-    id: str
-    on: Attachment
-    volume = 0.0
-    inside = False
-
-    @property
-    def ends(self) -> tuple[Attachment, ...]:
-        return (self.on,)
-
-
-@dataclass(frozen=True)
-class Brain(_Inner):
-    """32 more neurons in each hidden layer."""
-
-    type: str = field(default="brain", init=False)
-    mass: float = field(default=0.1, init=False)
-    power: float = field(default=0.5, init=False)
-
-
-@dataclass(frozen=True)
-class Reserve(_Inner):
-    """500 J more."""
-
-    type: str = field(default="reserve", init=False)
-    mass: float = field(default=0.3, init=False)
-    power: float = field(default=0.0, init=False)
-
-
-@dataclass(frozen=True)
-class Eye(_Inner):
-    """A fan of 8 rays, 5 m long, that tells how far things are and whether they are water."""
-
-    aim: float = 0.0  # degrees; 0 looks away from the segment, 90 along it
-    inside = False  # it takes room there, but opens on the skin
+    block: str
+    at: Vector
+    turn: float = 0.0  # of the fan around the way it looks; at 0 it opens along the block
+    power = 0.5
     type: str = field(default="eye", init=False)
-    mass: float = field(default=0.05, init=False)
-    power: float = field(default=0.5, init=False)
 
 
 @dataclass(frozen=True)
-class Ear(_Inner):
-    """Balance: which way is up, rotation and acceleration."""
+class Balance:
+    """Tells which way is up and which way is ahead, how the block turns and what shakes it.
 
-    type: str = field(default="ear", init=False)
-    mass: float = field(default=0.03, init=False)
-    power: float = field(default=0.1, init=False)
+    Without a compass even strong gaits end in circles, as people do with their eyes closed.
+    """
 
-
-@dataclass(frozen=True)
-class Skin(_Outer):
-    """Feels how hard its segment is pressed, wherever the contact is."""
-
-    type: str = field(default="skin", init=False)
-    mass: float = field(default=0.02, init=False)
-    power: float = field(default=0.05, init=False)
+    id: str
+    block: str
+    power = 0.1
+    type: str = field(default="balance", init=False)
 
 
 @dataclass(frozen=True)
-class Memory(_Inner):
-    """A small recurrent network that carries 16 values from one decision to the next."""
+class Touch:
+    """Tells how hard its block is pressed, wherever the contact is."""
 
-    type: str = field(default="memory", init=False)
-    mass: float = field(default=0.1, init=False)
-    power: float = field(default=0.5, init=False)
-
-
-@dataclass(frozen=True)
-class Fin(_Outer):
-    """More grip in water."""
-
-    type: str = field(default="fin", init=False)
-    mass: float = field(default=0.05, init=False)
-    power: float = field(default=0.0, init=False)
+    id: str
+    block: str
+    power = 0.05
+    type: str = field(default="touch", init=False)
 
 
-@dataclass(frozen=True)
-class Float(_Inner):
-    """More lift in water, like the bladder of a fish."""
-
-    type: str = field(default="float", init=False)
-    mass: float = field(default=0.05, init=False)
-    power: float = field(default=0.0, init=False)
-
-
-Organ = Muscle | Brain | Reserve | Eye | Ear | Skin | Memory | Fin | Float
-ORGANS = {kind.type: kind for kind in Organ.__args__}
+Sense = Eye | Balance | Touch
+SENSES = {kind.type: kind for kind in Sense.__args__}
 
 
 @dataclass(frozen=True)
 class Genome:
     id: str
-    segments: tuple[Segment, ...]  # parents always come before their children
-    organs: tuple[Organ, ...] = ()
+    blocks: tuple[Block, ...]  # parents always come before their children
+    muscles: tuple[Muscle, ...] = ()
+    senses: tuple[Sense, ...] = ()
     parent: str | None = None
     generation: int = 0
-    heading: float = 0.0  # direction the root segment faces at birth; 0 is forward, 90 is left
+    heading: float = 0.0  # direction the first block faces at birth; 0 is forward, 90 is left
 
     def __post_init__(self) -> None:
         self._check()
 
-    @property
-    def muscles(self) -> tuple[Muscle, ...]:
-        return tuple(o for o in self.organs if isinstance(o, Muscle))
-
-    @property
-    def brains(self) -> tuple[Brain, ...]:
-        return self.having(Brain)
-
     def having(self, kind: type) -> tuple:
-        """Organs of one kind."""
-        return tuple(o for o in self.organs if isinstance(o, kind))
+        """Senses of one kind."""
+        return tuple(s for s in self.senses if isinstance(s, kind))
+
+    def weight(self, block: Block) -> float:
+        """Of the flesh, and of half of each muscle that ends there."""
+        ends = [m for m in self.muscles if m.block == block.id]
+        ends += [m for b in self.blocks if b.parent == block.id for m in self.muscles_of(b)]
+        return block.mass + sum(m.mass for m in ends) / 2
+
+    def muscles_of(self, block: Block) -> tuple[Muscle, ...]:
+        """Those that move this block."""
+        return tuple(m for m in self.muscles if m.block == block.id)
+
+    @property
+    def mass(self) -> float:
+        return sum(part.mass for part in (*self.blocks, *self.muscles))
 
     @property
     def energy(self) -> float:
         """Joules at the start of a life."""
-        return START_ENERGY * (1 + sum(isinstance(o, Reserve) for o in self.organs))
+        return ENERGY * self.mass
 
     @property
     def power(self) -> float:
         """Watts spent at rest."""
-        return SEGMENT_POWER * len(self.segments) + sum(o.power for o in self.organs)
-
-    @property
-    def mass(self) -> float:
-        return sum(part.mass for part in (*self.segments, *self.organs))
+        return sum(part.power for part in (*self.blocks, *self.muscles, *self.senses))
 
     def _check(self) -> None:
         def require(condition: bool, message: str) -> None:
             if not condition:
                 raise InvalidGenome(f"{self.id}: {message}")
 
-        ids = Counter(part.id for part in (*self.segments, *self.organs))
+        ids = Counter(part.id for part in (*self.blocks, *self.muscles, *self.senses))
         require(all(n == 1 for n in ids.values()), "two parts share an id")
         known: set[str] = set()
-        for s in self.segments:
-            require(s.length > 0 and s.radius > 0, f"{s.id} has no volume")
+        for block in self.blocks:
+            require(min(block.size) > 0, f"{block.id} has no volume")
             if not known:
-                require(s.parent is None and s.joint is None, "the first segment must be the root")
+                require(block.parent is None and block.joint is None, "the first block is the root")
             else:
-                require(s.parent in known, f"{s.id} must come after its parent")
-                require(s.joint is not None, f"{s.id} has no joint")
-                require(any(s.joint.axis) and any(s.joint.direction), f"{s.id}: null vector")
-                require(s.joint.min < s.joint.max, f"{s.id} cannot move")
-                require(0 <= s.joint.at <= 1, f"{s.id} is attached outside its parent")
-                require(s.joint.spring >= 0, f"{s.id} has a negative spring")
-            known.add(s.id)
-        for organ in self.organs:
-            for end in organ.ends:
-                require(end.segment in known, f"{organ.id} is attached to nothing")
-                require(0 <= end.at <= 1, f"{organ.id} is attached outside its segment")
-                inside = "inside" if organ.inside else "on the skin of"
-                require((end.side is None) == organ.inside, f"{organ.id} must be {inside} it")
-            if isinstance(organ, Muscle):
-                require(organ.start.segment != organ.end.segment, f"{organ.id} crosses no joint")
-                require(organ.force > 0, f"{organ.id} has no force")
-        require(1 <= len(self.segments) <= MAX_SEGMENTS, "wrong number of segments")
+                joint = block.joint
+                require(block.parent in known, f"{block.id} must come after its parent")
+                require(joint is not None, f"{block.id} has no joint")
+                require(on_surface(joint.at), f"{block.id} is not on the surface of its parent")
+                require(any(joint.axis) and any(joint.direction), f"{block.id}: null vector")
+                require(joint.min < joint.max, f"{block.id} cannot move")
+                require(joint.spring >= 0, f"{block.id} has a negative spring")
+            known.add(block.id)
+        for part in (*self.muscles, *self.senses):
+            require(part.block in known, f"{part.id} is attached to nothing")
+        for muscle in self.muscles:
+            require(muscle.block != self.blocks[0].id, f"{muscle.id} crosses no joint")
+            require(0 <= muscle.start <= 1 and 0 <= muscle.end <= 1, f"{muscle.id} is off its bone")
+            require(muscle.force > 0, f"{muscle.id} has no force")
+        for eye in self.having(Eye):
+            require(on_surface(eye.at), f"{eye.id} is not on the surface of its block")
+        require(1 <= len(self.blocks) <= MAX_BLOCKS, "wrong number of blocks")
         require(len(self.muscles) <= MAX_MUSCLES, "too many muscles")
-        require(len(self.brains) <= MAX_BRAINS, "too many brains")
         require(len(self.having(Eye)) <= MAX_EYES, "too many eyes")
-        require(len(self.having(Memory)) <= 1, "one memory is enough")
+        for kind in (Balance, Touch):
+            homes = Counter(s.block for s in self.having(kind))
+            require(all(n == 1 for n in homes.values()), f"two {kind.type} senses in one block")
         require(self.mass <= MAX_MASS, "too heavy")
 
     def to_json(self) -> str:
@@ -283,9 +202,10 @@ class Genome:
     def from_json(cls, text: str) -> "Genome":
         raw = json.loads(text)
         try:
-            segments = tuple(_segment(s) for s in raw.pop("segments"))
-            organs = tuple(_organ(o) for o in raw.pop("organs", ()))
-            return cls(segments=segments, organs=organs, **raw)
+            blocks = tuple(_block(b) for b in raw.pop("blocks"))
+            muscles = tuple(Muscle(**m) for m in raw.pop("muscles", ()))
+            senses = tuple(_sense(s) for s in raw.pop("senses", ()))
+            return cls(blocks=blocks, muscles=muscles, senses=senses, **raw)
         except (KeyError, TypeError) as error:
             raise InvalidGenome(f"malformed genome: {error}") from error
 
@@ -294,23 +214,21 @@ class Genome:
         return cls.from_json(Path(path).read_text(encoding="utf-8"))
 
 
-def _segment(raw: dict) -> Segment:
+def on_surface(at: Vector) -> bool:
+    return abs(max(abs(v) for v in at) - 1) < 1e-6
+
+
+def _block(raw: dict) -> Block:
     joint = raw.pop("joint", None)
     if joint is not None:
-        for key in ("axis", "direction"):
-            if key in joint:
-                joint[key] = tuple(joint[key])
-        joint = Joint(**joint)
-    return Segment(joint=joint, **raw)
+        joint = Joint(**{k: tuple(v) if isinstance(v, list) else v for k, v in joint.items()})
+    return Block(size=tuple(raw.pop("size")), joint=joint, **raw)
 
 
-def _organ(raw: dict) -> Organ:
+def _sense(raw: dict) -> Sense:
     kind = raw.pop("type")
-    if kind not in ORGANS:
-        raise InvalidGenome(f"unknown organ: {kind}")
-    for computed in ("mass", "power"):
-        raw.pop(computed, None)
-    for key in ("start", "end", "on"):
-        if key in raw:
-            raw[key] = Attachment(**raw[key])
-    return ORGANS[kind](**raw)
+    if kind not in SENSES:
+        raise InvalidGenome(f"unknown sense: {kind}")
+    if "at" in raw:
+        raw["at"] = tuple(raw["at"])
+    return SENSES[kind](**raw)
