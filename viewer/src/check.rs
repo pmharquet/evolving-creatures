@@ -3,6 +3,7 @@
 use bevy::prelude::*;
 
 use crate::{
+    muscle,
     playback::Playback,
     replay::Replay,
     scene::{self, CurrentReplay, Part, Shown, Stage},
@@ -10,7 +11,7 @@ use crate::{
 
 /// For every recorded frame, the world placement of what is drawn, brought back to the
 /// simulator's axes. Little-endian f32 values, per frame: position then quaternion (w, x, y, z)
-/// of each block, the points each muscle goes through, and the center of mass.
+/// of each block, where each muscle starts, passes its joint and ends, and the center of mass.
 ///
 /// This goes through the same systems and transform tree as the window, not through the file,
 /// so comparing it with the simulator checks the whole chain.
@@ -33,14 +34,22 @@ pub fn drawn_poses(replay: Replay) -> Vec<u8> {
         let world = app.world_mut();
         let stage = *world.query_filtered::<&GlobalTransform, With<Stage>>().single(world).unwrap();
         let back = stage.affine().inverse();
-        let mut parts: Vec<_> = world.query::<(&Part, &GlobalTransform)>().iter(world).collect();
-        parts.retain(|(part, _)| order(part).is_some());
-        parts.sort_by_key(|(part, _)| order(part));
-        for (part, drawn) in parts {
-            let (_, q, position) = (back * drawn.affine()).to_scale_rotation_translation();
+        let mut query = world.query::<(&Part, &GlobalTransform, Option<&Mesh3d>)>();
+        let mut parts: Vec<_> = query.iter(world).collect();
+        parts.retain(|(part, ..)| order(part).is_some());
+        parts.sort_by_key(|(part, ..)| order(part));
+        for (part, drawn, mesh) in parts {
+            let place = back * drawn.affine();
+            let (_, q, position) = place.to_scale_rotation_translation();
             let mut values = position.to_array().to_vec();
-            if matches!(part, Part::Block(_)) {
-                values.extend([q.w, q.x, q.y, q.z]);
+            match part {
+                Part::Block(_) => values.extend([q.w, q.x, q.y, q.z]),
+                Part::Muscle { .. } => {
+                    let mesh = world.resource::<Assets<Mesh>>().get(&mesh.unwrap().0).unwrap();
+                    let points = muscle::landmarks(mesh).map(|p| place.transform_point3(p));
+                    values = points.iter().flat_map(|p| p.to_array()).collect();
+                }
+                _ => {}
             }
             output.extend(values.iter().flat_map(|v| v.to_le_bytes()));
         }
@@ -51,7 +60,7 @@ pub fn drawn_poses(replay: Replay) -> Vec<u8> {
 fn order(part: &Part) -> Option<(usize, usize)> {
     match part {
         Part::Block(i) => Some((0, *i)),
-        Part::Stop(i) => Some((1, *i)),
+        Part::Muscle { index, .. } => Some((1, *index)),
         Part::Center => Some((2, 0)),
         _ => None,
     }
