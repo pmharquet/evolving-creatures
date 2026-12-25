@@ -1,6 +1,7 @@
 //! Shows recorded runs of creatures.
 //!
 //!     viewer [FOLDER]                    follows the newest evolution under runs/, live
+//!     viewer [FOLDER] --tree             the same, starting with the family tree
 //!     viewer FILE                        plays one replay
 //!     viewer FILE --screenshot OUT.png [--frame N]
 //!     viewer FILE --poses OUT.bin        what the viewer would draw, frame by frame
@@ -13,6 +14,7 @@ mod muscle;
 mod playback;
 mod replay;
 mod scene;
+mod tree;
 
 use std::{
     fs,
@@ -37,6 +39,7 @@ use crate::{
     playback::Playback,
     replay::Replay,
     scene::{CurrentReplay, Marks, Orbiting, Shown},
+    tree::Tree,
 };
 
 #[derive(Default)]
@@ -45,6 +48,7 @@ struct Options {
     screenshot: Option<PathBuf>,
     poses: Option<PathBuf>,
     frame: usize,
+    tree: bool,
 }
 
 fn options() -> Result<Options, String> {
@@ -53,6 +57,7 @@ fn options() -> Result<Options, String> {
     while let Some(arg) = args.next() {
         let mut value = || args.next().ok_or(format!("{arg} needs a value"));
         match arg.as_str() {
+            "--tree" => options.tree = true,
             "--screenshot" => options.screenshot = Some(value()?.into()),
             "--poses" => options.poses = Some(value()?.into()),
             "--frame" => options.frame = value()?.parse().map_err(|_| "--frame needs a number")?,
@@ -84,16 +89,19 @@ fn watch(root: &Path) -> (Watch, Replay) {
 fn systems() -> ScheduleConfigs<ScheduleSystem> {
     (
         hud::keyboard,
-        hud::mouse,
+        tree::control,
+        hud::mouse.run_if(not(tree::open)),
         live::follow,
         (scene::clear, scene::spawn_ground, scene::spawn_creature, hud::spawn_card)
             .chain()
             .run_if(resource_changed::<CurrentReplay>),
         hud::list_generations,
+        tree::grow.run_if(tree::open),
+        tree::draw,
         tick,
         scene::show_pose,
         scene::show_marks,
-        scene::move_camera,
+        scene::move_camera.run_if(not(tree::open)),
         hud::update,
     )
         .chain()
@@ -140,6 +148,7 @@ fn run() -> Result<(), String> {
     .insert_resource(playback)
     .init_resource::<Orbiting>()
     .init_resource::<Marks>()
+    .insert_resource(Tree::new(options.tree))
     .add_systems(Startup, (scene::spawn_surroundings, hud::spawn_bar))
     .add_systems(Update, systems())
     .run();

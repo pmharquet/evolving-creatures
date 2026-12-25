@@ -11,13 +11,14 @@ use crate::{
     playback::Playback,
     replay::{Genome, Pose},
     scene::{CurrentReplay, Marks, OfReplay, Orbiting, Shown, View},
+    tree::Tree,
 };
 
-const INK: Color = Color::srgb(0.13, 0.15, 0.19);
-const FAINT: Color = Color::srgb(0.42, 0.45, 0.51);
-const PANEL: Color = Color::srgba(1.0, 1.0, 1.0, 0.86);
+pub const INK: Color = Color::srgb(0.13, 0.15, 0.19);
+pub const FAINT: Color = Color::srgb(0.42, 0.45, 0.51);
+pub const PANEL: Color = Color::srgba(1.0, 1.0, 1.0, 0.86);
 const TRACK: Color = Color::srgb(0.84, 0.86, 0.89);
-const ACCENT: Color = Color::srgb(0.22, 0.42, 0.80);
+pub const ACCENT: Color = Color::srgb(0.22, 0.42, 0.80);
 const CHOSEN: Color = Color::srgba(0.22, 0.42, 0.80, 0.16);
 // At once in the list; more would run into the playback bar.
 const LISTED: usize = 9; // generations
@@ -59,6 +60,7 @@ pub enum Control {
     Species(u32, usize),
     /// Follow the newest generation.
     Newest,
+    Tree,
 }
 
 /// The list of generations of a run being watched.
@@ -69,7 +71,7 @@ pub struct Generations;
 #[derive(Component)]
 pub struct Panel;
 
-fn text(content: impl Into<String>, size: f32, color: Color) -> impl Bundle {
+pub fn text(content: impl Into<String>, size: f32, color: Color) -> impl Bundle {
     (Text::new(content), TextFont::from_font_size(size), TextColor(color))
 }
 
@@ -281,15 +283,23 @@ pub fn list_generations(
     commands.spawn((Generations, panel(list))).with_children(|list| {
         list.spawn(line(UiRect::new(px(8), px(0), px(0), px(6)))).with_children(|r| {
             r.spawn(text(watch.name(), 14.0, INK));
-            let live = watch.chosen.is_none();
-            r.spawn((
-                Control::Newest,
-                RelativeCursorPosition::default(),
-                line(UiRect::axes(px(10), px(4))),
-                BackgroundColor(if live { ACCENT } else { TRACK }),
-            ))
-            .with_children(|b| {
-                b.spawn(text("Live", 13.0, if live { Color::WHITE } else { FAINT }));
+            r.spawn(Node { column_gap: px(6), ..default() }).with_children(|r| {
+                let live = watch.chosen.is_none();
+                for (control, label, lit) in
+                    [(Control::Tree, "Tree", false), (Control::Newest, "Live", live)]
+                {
+                    r.spawn((
+                        control,
+                        RelativeCursorPosition::default(),
+                        line(UiRect::axes(px(10), px(4))),
+                        BackgroundColor(if lit { ACCENT } else { TRACK }),
+                    ))
+                    .with_child(text(
+                        label,
+                        13.0,
+                        if lit { Color::WHITE } else { FAINT },
+                    ));
+                }
             });
         });
         if let Some(progress) = &watch.progress {
@@ -357,9 +367,10 @@ pub fn list_generations(
             }
         }
         list.spawn(line(UiRect::new(px(8), px(8), px(6), px(0)))).with_children(|r| {
-            r.spawn(text("PgUp/PgDn browse", 11.0, FAINT));
+            r.spawn(text("PgUp/PgDn", 11.0, FAINT));
             r.spawn(text("S species", 11.0, FAINT));
             r.spawn(text("L live", 11.0, FAINT));
+            r.spawn(text("T tree", 11.0, FAINT));
         });
     });
 }
@@ -396,12 +407,14 @@ pub fn keyboard(
     }
 }
 
+#[expect(clippy::too_many_arguments)]
 pub fn mouse(
     buttons: Res<ButtonInput<MouseButton>>,
     controls: Query<(&Control, &RelativeCursorPosition)>,
     panels: Query<&RelativeCursorPosition, With<Panel>>,
     mut playback: ResMut<Playback>,
     mut watch: Option<ResMut<Watch>>,
+    mut tree: ResMut<Tree>,
     mut orbiting: ResMut<Orbiting>,
     mut scrubbing: Local<bool>,
 ) {
@@ -426,6 +439,7 @@ pub fn mouse(
             _ if pressed && cursor.cursor_over => {
                 if let Some(watch) = &mut watch {
                     match *control {
+                        Control::Tree => tree.open = true,
                         Control::Generation(generation) => watch.pick(generation, None),
                         Control::Species(generation, species) => {
                             watch.pick(generation, Some(species));
@@ -499,6 +513,7 @@ mod tests {
         live::tests::{folder, write, write_as},
         replay::{Block, Muscle, Sense, tests::sample},
         scene::{Part, Stage},
+        tree::{self, tests::write_archive},
     };
 
     /// The real panels and controls, without a window. The sample run has two frames.
@@ -517,6 +532,7 @@ mod tests {
             .init_resource::<ButtonInput<MouseButton>>()
             .init_resource::<Orbiting>()
             .init_resource::<Marks>()
+            .init_resource::<Tree>()
             .insert_resource(Shown(replay.pose(0.0)))
             .insert_resource(Playback::new(100, 50.0))
             .insert_resource(CurrentReplay(replay))
@@ -652,6 +668,51 @@ mod tests {
         assert_eq!(state(&mut app), "c3");
         press(&mut app, KeyCode::KeyS);
         assert_eq!(state(&mut app), "c1");
+    }
+
+    #[test]
+    fn a_click_in_the_family_tree_changes_the_creature() {
+        let run = folder("tree");
+        write(&run, "c1", 0, 1.0, 90);
+        write(&run, "c2", 1, 2.0, 80);
+        write_archive(
+            &run,
+            &[("c0", None, 0, 0.2), ("c1", None, 0, 1.0), ("c2", Some("c1"), 1, 2.0)],
+        );
+        let mut app = app();
+        app.insert_resource(Watch::new(&run).unwrap());
+        app.world_mut().spawn(Window::default());
+        app.update();
+        let state = |app: &mut App| {
+            let covers = app.world_mut().query::<&tree::Overlay>().iter(app.world()).count();
+            let creature = app.world().resource::<CurrentReplay>().0.header.genome.id.clone();
+            (covers, creature)
+        };
+        let press_and_release = |app: &mut App, creature: usize| {
+            let at = app.world().resource::<Tree>().place(creature);
+            let mut windows = app.world_mut().query::<&mut Window>();
+            let mut window = windows.single_mut(app.world_mut()).unwrap();
+            window.set_cursor_position(Some(at));
+            app.update();
+            click(app);
+            app.world_mut().resource_mut::<ButtonInput<MouseButton>>().release(MouseButton::Left);
+            app.update();
+            app.world_mut().resource_mut::<ButtonInput<MouseButton>>().clear();
+        };
+        assert_eq!(state(&mut app), (0, "c2".into()));
+        cursor::<With<Control>>(&mut app, Some(Control::Tree), 0.0);
+        click(&mut app);
+        assert_eq!(state(&mut app), (1, "c2".into()));
+        // It was not filmed, so the tree stays.
+        press_and_release(&mut app, 0);
+        assert_eq!(state(&mut app), (1, "c2".into()));
+        press_and_release(&mut app, 1);
+        app.update();
+        assert_eq!(state(&mut app), (0, "c1".into()));
+        press(&mut app, KeyCode::KeyT);
+        assert_eq!(state(&mut app).0, 1);
+        press(&mut app, KeyCode::Escape);
+        assert_eq!(state(&mut app).0, 0);
     }
 
     #[test]
