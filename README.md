@@ -7,11 +7,9 @@ reinforcement learning, on a procedural course, on a single RTX 5080.
 - **Archive**: SQLite for lineages, binary files for weights and replays.
 - **Viewer** (Rust, Bevy): replays recorded motion, separate from training.
 
-Work advances in phases, each closed by a measurable criterion:
-
-- [Phase 0](docs/phase-0.md), training speed: done.
-- [Phase 1](docs/phase-1.md), one creature that moves on flat ground: done.
-- [Phase 2](docs/phase-2.md), the viewer: done.
+A creature is made of blocks of any size with a bone inside, muscles that run from bone to bone
+over the joints, and three senses: eyes, balance and touch. Founders are drawn at random, and
+nothing in the rules knows about legs, heads or symmetry.
 
 ## Setup
 
@@ -23,20 +21,25 @@ uv run pytest
 uv run ruff check .
 ```
 
-Train the ancestor, a two-segment creature, from scratch (about 30 s per seed):
+Evolve bodies, generation after generation. Stop at any time; the same command resumes:
 
 ```sh
-uv run python -m evolving_creatures.train creatures/ancestor.json
+uv run python -m evolving_creatures.evolution runs/plain --generations 20 --ground flat
 ```
 
-Evolve its body, generation after generation. Stop at any time; the same command resumes:
+Each run has one scenery, a corridor made of the kinds of ground given: `flat`, `rough`, `up`,
+`down`, `steps` or `pool`. To get other animals, change the scenery:
 
 ```sh
-uv run python -m evolving_creatures.evolution runs/islands --generations 20
-uv run python -m evolving_creatures.evolution runs/flat --generations 20 --ground endless
+uv run python -m evolving_creatures.evolution runs/hills --generations 20 --ground rough up down
 ```
 
-The first one evolves four islands (plain, hills, stairs, lakes), the second an endless flat ground.
+Teach one body to walk from scratch, here a quadruped that evolution never sees. It is the
+reference for learning, since it surely can walk:
+
+```sh
+uv run python -m evolving_creatures.train creatures/quadruped.json
+```
 
 ## Viewer
 
@@ -57,6 +60,7 @@ cargo test --manifest-path viewer/Cargo.toml
 | Home | Back to the start |
 | F | Follow the creature, or let the camera free |
 | C | Show or hide the center of mass |
+| V | Show or hide what eyes see |
 | Drag, wheel | Turn around, zoom |
 
 `uv run pytest` also compares the viewer with the simulator, once the viewer is built.

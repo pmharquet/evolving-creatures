@@ -3,6 +3,9 @@
 **Criterion met.** The ancestor, two segments and one muscle, moves forward steadily on flat
 ground. Six brains trained from scratch with six seeds all reach it.
 
+> Creatures are made of blocks since [phase 3](phase-3.md), and the ancestor is gone. This page
+> describes the first version, up to commit 9eff1f2.
+>
 > Phase 3 found that friction was too weak along diagonals, and that this gait lived off it.
 > With exact friction the criterion still holds, at 2.07 to 2.85 m: see
 > [Phase 3](phase-3.md#a-flaw-in-phase-1). The numbers below are the original ones.
