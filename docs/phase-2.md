@@ -47,9 +47,11 @@ running or not. It looks at the run's folder every second:
   line come the species of that generation, each with its best creature.
 - A creature is filmed as soon as it does better than all others of its species in its generation,
   so there is no need to wait for the end of a generation. The best of all takes the stage at once.
-- Clicking a line stays on it, and so do `PgUp` and `PgDn` for generations and `S` for species.
-  Changing generation keeps the species where it exists. `L` or the **Live** button goes back to the
-  newest. Pausing keeps the creature on stage too.
+- Clicking a line stays on its creature, and so do `PgUp` and `PgDn` for generations and `S` for
+  species. From then on, nothing changes by itself: if a better creature of the same species is
+  born, its line shows it, and another click brings it on stage. Changing generation keeps the
+  species where it exists. `L` or the **Live** button follows the newest again. Pausing keeps the
+  creature on stage too.
 - When another run starts, the viewer moves to it.
 
 Creatures that inherited the same blocks are of one **species**. Gaining or losing a block starts

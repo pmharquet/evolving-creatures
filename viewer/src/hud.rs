@@ -330,11 +330,11 @@ pub fn list_generations(
             if !open {
                 continue;
             }
-            let place = species.iter().position(|c| c.species == shown.species).unwrap_or(0);
+            let place = species.iter().position(|c| c.blocks == shown.blocks).unwrap_or(0);
             let listed = window(species.len(), place, ALIKE);
             let others = species.len() - listed.len();
             for champion in &species[listed] {
-                let here = champion.species == shown.species;
+                let here = champion.blocks == shown.blocks;
                 let ink = if here { ACCENT } else { FAINT };
                 let name = format!("#{:<3}{} blocks", champion.species, champion.blocks.len());
                 list.spawn((
@@ -385,7 +385,7 @@ pub fn keyboard(
             KeyCode::PageUp | KeyCode::PageDown | KeyCode::KeyS | KeyCode::KeyL => {
                 if let Some(watch) = &mut watch {
                     match key {
-                        KeyCode::KeyL => watch.choose(None, None),
+                        KeyCode::KeyL => watch.follow_run(),
                         KeyCode::KeyS => watch.next_species(),
                         _ => watch.turn(*key == KeyCode::PageUp),
                     }
@@ -424,13 +424,14 @@ pub fn mouse(
                 }
             }
             _ if pressed && cursor.cursor_over => {
-                let (generation, species) = match *control {
-                    Control::Generation(generation) => (Some(generation), None),
-                    Control::Species(generation, species) => (Some(generation), Some(species)),
-                    _ => (None, None),
-                };
                 if let Some(watch) = &mut watch {
-                    watch.choose(generation, species);
+                    match *control {
+                        Control::Generation(generation) => watch.pick(generation, None),
+                        Control::Species(generation, species) => {
+                            watch.pick(generation, Some(species));
+                        }
+                        _ => watch.follow_run(),
+                    }
                 }
             }
             _ => {}
@@ -643,7 +644,7 @@ mod tests {
         assert_eq!(state(&mut app), "c1");
         press(&mut app, KeyCode::KeyL);
         assert_eq!(state(&mut app), "c2");
-        assert_eq!(app.world().resource::<Watch>().chosen, None);
+        assert!(app.world().resource::<Watch>().chosen.is_none());
         press(&mut app, KeyCode::PageDown);
         let other = app.world().resource::<Watch>().alike()[1].species;
         cursor::<With<Control>>(&mut app, Some(Control::Species(0, other)), 0.0);

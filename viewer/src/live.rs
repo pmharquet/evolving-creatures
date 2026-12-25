@@ -99,11 +99,12 @@ pub struct Watch {
     /// For each generation, oldest first, the best of each species, best first.
     pub generations: Vec<Vec<Champion>>,
     pub progress: Option<Progress>,
-    /// None follows the newest generation.
-    pub chosen: Option<u32>,
-    /// None shows the best of all species. So does a species that the generation does not have.
-    pub species: Option<usize>,
-    on_stage: Option<Champion>,
+    /// The creature the user picked, which stays until they pick another. None follows the run.
+    pub chosen: Option<Champion>,
+    /// The blocks of the species to keep when changing generation; none for the best of all.
+    species: Option<Vec<String>>,
+    /// The file that is playing. Numbers of species may shift, a creature's file does not.
+    on_stage: Option<(PathBuf, SystemTime)>,
     /// The user asked for another creature, so even a paused one must leave.
     asked: bool,
 }
@@ -130,7 +131,7 @@ impl Watch {
     fn look(&mut self) -> bool {
         let mut files = Vec::new();
         let before = self.folder.clone();
-        // Someone looking at an old generation stays in its run.
+        // Someone looking at a creature stays in its run.
         let staying = self.chosen.is_some() && self.folder.is_dir();
         find_replays(if staying { &self.folder } else { &self.root }, &mut files);
         files.sort_by_key(|(written, _)| std::cmp::Reverse(*written));
@@ -206,14 +207,14 @@ impl Watch {
 
     /// The best of each species in the generation to show.
     pub fn alike(&self) -> &[Champion] {
-        let chosen = |g: &&Vec<Champion>| self.chosen == Some(g[0].generation);
-        self.generations.iter().find(chosen).or(self.generations.last()).map_or(&[], |g| g)
+        let chosen = self.chosen.as_ref().map(|c| c.generation);
+        let found = self.generations.iter().find(|g| Some(g[0].generation) == chosen);
+        found.or(self.generations.last()).map_or(&[], |g| g)
     }
 
     /// The one that should be on stage.
     pub fn wanted(&self) -> Option<&Champion> {
-        let alike = self.alike();
-        alike.iter().find(|c| self.species == Some(c.species)).or(alike.first())
+        self.chosen.as_ref().or(self.alike().first())
     }
 
     /// Where the run is stored: replays of an evolution lie one folder deeper.
@@ -226,37 +227,53 @@ impl Watch {
         self.run().and_then(Path::file_name).unwrap_or_default().to_string_lossy().into_owned()
     }
 
-    /// Stays on a generation, and on a species or on the best of all; no generation follows the
-    /// newest one again.
-    pub fn choose(&mut self, generation: Option<u32>, species: Option<usize>) {
-        (self.chosen, self.species, self.asked) = (generation, species, true);
+    /// Shows the best of the newest generation, whoever it becomes.
+    pub fn follow_run(&mut self) {
+        (self.chosen, self.species, self.asked) = (None, None, true);
+    }
+
+    /// Stays on the best creature of a generation, or of one of its species.
+    pub fn pick(&mut self, generation: u32, species: Option<usize>) {
+        let alike = self.generations.iter().flatten().filter(|c| c.generation == generation);
+        let mut found = alike.filter(|c| species.is_none_or(|s| s == c.species));
+        let Some(champion) = found.next().cloned() else { return };
+        self.species = species.map(|_| champion.blocks.clone());
+        (self.chosen, self.asked) = (Some(champion), true);
     }
 
     /// Moves through the generations, with the same species where it exists. Going past the
     /// newest follows the run again.
     pub fn turn(&mut self, forward: bool) {
         let Some(now) = self.wanted().map(|c| c.generation) else { return };
-        let mut others = self.generations.iter().map(|g| g[0].generation);
+        let mut others = self.generations.iter();
         let next = if forward {
-            others.find(|g| *g > now)
+            others.find(|g| g[0].generation > now)
         } else {
-            others.rfind(|g| *g < now).or(Some(now))
+            others.rfind(|g| g[0].generation < now)
         };
-        self.choose(next, self.species);
+        let Some(next) = next else {
+            if forward {
+                self.follow_run();
+            }
+            return;
+        };
+        let same = next.iter().find(|c| self.species.as_ref() == Some(&c.blocks));
+        (self.chosen, self.asked) = (Some(same.unwrap_or(&next[0]).clone()), true);
     }
 
     /// Goes to the next species of the same generation, from the best to the worst, then around.
     pub fn next_species(&mut self) {
         let Some(now) = self.wanted() else { return };
-        let (generation, alike) = (now.generation, self.alike());
-        let place = alike.iter().position(|c| c.species == now.species).unwrap_or(0);
-        let next = alike[(place + 1) % alike.len()].species;
-        self.choose(Some(generation), Some(next));
+        let alike = self.alike();
+        let place = alike.iter().position(|c| c.blocks == now.blocks).unwrap_or(0);
+        let next = alike[(place + 1) % alike.len()].clone();
+        self.species = Some(next.blocks.clone());
+        (self.chosen, self.asked) = (Some(next), true);
     }
 
     /// The replay to put on stage, if it must change. An unreadable one is tried again later.
     fn next(&mut self, playing: bool) -> Option<Replay> {
-        let wanted = self.wanted()?.clone();
+        let wanted = self.wanted().map(|c| (c.file.clone(), c.written))?;
         if self.on_stage.as_ref() == Some(&wanted) {
             self.asked = false;
             return None;
@@ -265,7 +282,7 @@ impl Watch {
         if !(playing || self.asked || self.on_stage.is_none()) {
             return None;
         }
-        let replay = Replay::load(&wanted.file).ok()?;
+        let replay = Replay::load(&wanted.0).ok()?;
         (self.on_stage, self.asked) = (Some(wanted), false);
         Some(replay)
     }
@@ -358,6 +375,10 @@ pub mod tests {
         watch.generations.iter().map(|g| (g[0].generation, g[0].id.as_str())).collect()
     }
 
+    fn chosen(watch: &Watch) -> Option<u32> {
+        watch.chosen.as_ref().map(|c| c.generation)
+    }
+
     fn on_stage(watch: &mut Watch, playing: bool) -> Option<String> {
         watch.look();
         watch.next(playing).map(|replay| replay.header.genome.id)
@@ -400,14 +421,14 @@ pub mod tests {
         let mut watch = Watch::new(&root).unwrap();
         assert_eq!(on_stage(&mut watch, true).unwrap(), "c2");
         watch.turn(false);
-        assert_eq!((watch.chosen, on_stage(&mut watch, false).unwrap()), (Some(0), "c1".into()));
+        assert_eq!((chosen(&watch), on_stage(&mut watch, false).unwrap()), (Some(0), "c1".into()));
         watch.turn(false);
-        assert_eq!(watch.chosen, Some(0));
+        assert_eq!(chosen(&watch), Some(0));
         write(&new, "d1", 0, 5.0, 10);
         assert!(on_stage(&mut watch, true).is_none());
         watch.turn(true);
         watch.turn(true);
-        assert_eq!((watch.chosen, on_stage(&mut watch, true).unwrap()), (None, "d1".into()));
+        assert_eq!((chosen(&watch), on_stage(&mut watch, true).unwrap()), (None, "d1".into()));
         assert_eq!(watch.name(), "new");
     }
 
@@ -427,13 +448,13 @@ pub mod tests {
         let expected = [(3, "c72".into()), (2, "c71".into()), (1, "c73".into())];
         assert_eq!(all(&watch), expected);
         watch.next_species();
-        assert_eq!((watch.chosen, on_stage(&mut watch, true).unwrap()), (Some(1), "c71".into()));
+        assert_eq!((chosen(&watch), on_stage(&mut watch, true).unwrap()), (Some(1), "c71".into()));
         watch.turn(false);
         assert_eq!(on_stage(&mut watch, true).unwrap(), "c10", "the same species, earlier");
         watch.next_species();
         watch.next_species();
-        assert_eq!(watch.species, Some(2), "around the two species of that generation");
-        watch.choose(None, None);
+        assert_eq!(watch.wanted().unwrap().id, "c10", "around the two species of that generation");
+        watch.follow_run();
         assert_eq!(on_stage(&mut watch, true).unwrap(), "c72");
     }
 
@@ -470,5 +491,37 @@ pub mod tests {
         assert!(!watch.look() && watch.progress.is_some(), "half a note changes nothing");
         note(33);
         assert!(watch.look());
+    }
+
+    #[test]
+    fn nothing_changes_by_itself_once_a_species_is_chosen() {
+        let run = folder("pinned");
+        write_as(&run, "c70", 1, 3.0, 90, "a tail");
+        write_as(&run, "c71", 1, 2.0, 80, "a neck");
+        let mut watch = Watch::new(&run).unwrap();
+        assert_eq!(on_stage(&mut watch, true).unwrap(), "c70");
+        watch.next_species();
+        assert_eq!(on_stage(&mut watch, true).unwrap(), "c71");
+        // An older species is filmed later, so the numbers shift.
+        write_as(&run, "c65", 1, 1.0, 70, "two legs");
+        assert_eq!(on_stage(&mut watch, true), None, "numbers shifted");
+        write_as(&run, "c80", 1, 4.0, 60, "a neck");
+        assert_eq!(on_stage(&mut watch, true), None, "a better one of the same species");
+        write_as(&run, "c130", 2, 9.0, 50, "a neck");
+        assert_eq!(on_stage(&mut watch, true), None, "a new generation");
+        watch.pick(1, Some(watch.alike()[0].species));
+        assert_eq!(on_stage(&mut watch, true).unwrap(), "c80", "until asked");
+        watch.follow_run();
+        assert_eq!(on_stage(&mut watch, true).unwrap(), "c130");
+    }
+
+    #[test]
+    fn new_numbers_do_not_start_the_same_creature_again() {
+        let run = folder("numbers");
+        write_as(&run, "c70", 1, 3.0, 90, "a tail");
+        let mut watch = Watch::new(&run).unwrap();
+        assert_eq!(on_stage(&mut watch, true).unwrap(), "c70");
+        write_as(&run, "c65", 1, 1.0, 70, "two legs");
+        assert_eq!(on_stage(&mut watch, true), None);
     }
 }
