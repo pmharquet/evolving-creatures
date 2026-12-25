@@ -62,6 +62,19 @@ time on the GPU:
 4. Its score is the median distance of 64 runs of 60 s, on courses shared by the generation.
 5. It joins the population, and the oldest member retires, however good it is.
 
+**One birth in four is for newcomers.** A new kind of body does worse at first than one refined for
+generations, so it would die at once. In each generation, 16 of the 64 births belong to a wave that
+has its own small population:
+
+- The first 16 are 8 random bodies and 8 living ones changed beyond recognition: two to four large
+  changes among a full-size block added, a block cut with all it carries, and a block with other
+  dimensions. All start with a blank brain, so that bodies are compared, and not what their
+  ancestors learned.
+- For three generations, they and their children compete only with each other, by the same rules as
+  above. Then they leave this shelter and compete with everyone, and a new wave starts.
+
+No shape is favored: like all others, newcomers are judged on the distance they cover.
+
 A child can become a parent as soon as it has joined, so a creature alive after 8 generations has
 18 ancestors (median). A score that beats all living creatures is only trusted once physics five
 times finer confirms it; none was rejected. Every creature ever born stays in `archive.db`.
