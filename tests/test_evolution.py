@@ -1,4 +1,5 @@
 import json
+import random
 from dataclasses import replace
 from functools import partial
 
@@ -9,16 +10,91 @@ from evolving_creatures import evolution, life, training
 from evolving_creatures.archive import Archive
 from evolving_creatures.brain import Brain
 from evolving_creatures.course import COLUMNS, ROWS
-from evolving_creatures.evolution import Evolution, Settings, species
+from evolving_creatures.evolution import Evolution, Settings, groups, is_newcomer, species
+from evolving_creatures.life import Outcome
 from evolving_creatures.recording import Replay
 
-pytestmark = pytest.mark.skipif(not torch.cuda.is_available(), reason="needs an NVIDIA GPU")
-
 TINY = Settings(
-    population=2, together=1, blank_life=200_000, inherited_life=100_000, ground=("steps",)
-)
+    population=2, newcomers=0, together=1, blank_life=200_000, inherited_life=100_000,
+    ground=("steps",),
+)  # fmt: skip
 
 
+@pytest.fixture
+def fast(monkeypatch):
+    """Creatures get a score without living. Children do better than their parents."""
+    orders = {}
+
+    def rear(order):
+        name = order.genome.id
+        orders[name] = order
+        older = order.parent and orders[order.parent.stem].genome.id
+        score = random.Random(name).random() + (scores[older] if older else 0.0)
+        scores[name] = score
+        return Outcome(score, None, {})
+
+    scores = {}
+    monkeypatch.setattr(evolution, "rear", rear)
+    monkeypatch.setattr(evolution, "film", lambda *_: None)
+    return orders
+
+
+def test_newcomers_compete_only_with_their_wave(tmp_path, fast):
+    settings = Settings(population=16, together=1)
+    with Archive(tmp_path) as archive:
+        run = Evolution(archive, settings)
+        seen = []
+
+        def look(_):
+            now, after = (
+                [{c.id for c in group} for group in groups(archive.population(), when, settings)]
+                for when in (len(seen), len(seen) + 1)
+            )
+            seen.append((*now, after[0]))
+
+        run.run(7, look)
+        creatures = {c.id: c for c in archive.creatures()}
+    newcomers = {
+        c.id for c in creatures.values()
+        if is_newcomer(c.number, c.genome.generation, settings)
+    }  # fmt: skip
+    assert len(newcomers) == 7 * 4
+    for name in newcomers:
+        creature = creatures[name]
+        first = (creature.genome.generation - 1) % 3 == 0
+        # The first of a wave start from a blank brain, the others learn from one of the wave.
+        assert (fast[name].parent is None) == first
+        if not first:
+            wave = (creature.genome.generation - 1) // 3
+            parent = creatures[creature.genome.parent]
+            assert parent.id in newcomers and (parent.genome.generation - 1) // 3 == wave
+    starting = [creatures[n] for n in newcomers if fast[n].parent is None]
+    assert sum(c.genome.parent is None for c in starting) == len(starting) / 2
+    for generation, (outside, shelter, next_outside) in enumerate(seen):
+        assert len(outside) == 16 and len(shelter) == (4 if generation else 0)
+        for name in outside - newcomers:
+            parent = creatures[name].genome.parent
+            # Those who are still apart have no children outside.
+            assert parent is None or parent not in shelter
+        # A whole wave joins the others after three generations, not before.
+        joining = shelter if generation in (3, 6) else set()
+        assert next_outside == outside | joining
+
+
+def test_the_shelter_survives_an_interruption(tmp_path, fast):
+    settings = Settings(population=8, together=1)
+    whole, parts = [], []
+    with Archive(tmp_path / "whole") as archive:
+        Evolution(archive, settings).run(5, whole.append)
+        expected = [(c.id, c.genome, c.alive) for c in archive.creatures()]
+    for generations in (1, 2, 4, 5):
+        with Archive(tmp_path / "parts") as archive:
+            Evolution(archive, settings).run(generations, parts.append)
+            found = [(c.id, c.genome, c.alive) for c in archive.creatures()]
+    assert found == expected
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="needs an NVIDIA GPU")
 def test_a_run_can_be_interrupted_and_resumed(tmp_path, monkeypatch):
     monkeypatch.setattr(life, "evaluate", partial(life.evaluate, decisions=250))
     monkeypatch.setattr(life, "FINE_DECISIONS", 100)
