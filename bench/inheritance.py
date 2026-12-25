@@ -1,9 +1,11 @@
-"""Does evolution owe its progress to inherited brains, or to better bodies and longer training?
+"""Does a child do better with its parent's brain than with a blank one?
 
-uv run python bench/inheritance.py runs/flat --children 40
+uv run python bench/inheritance.py runs/flat --children 32
 
-Archived children are reared again from scratch, once with the budget of an inheriting child and
-once with that of a founder, in the scenery and on the starts where they were scored.
+Children whose muscles changed lived both lives, so the archive already has the answer. Among the
+others, some are reared again from scratch, for as long as a founder, in the scenery and on the
+starts where they were scored. The two groups are told apart since their scores have little in
+common, which made the median of a mixed sample mostly a matter of luck.
 """
 
 import argparse
@@ -32,31 +34,36 @@ def reach(genome: Genome, decisions: int, seed: int, kinds: tuple[str, ...]) -> 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path)
-    parser.add_argument("--children", type=int, default=40)
+    parser.add_argument("--children", type=int, default=32)
     args = parser.parse_args()
 
     with Archive(args.folder) as archive:
         settings = Settings(**archive.get("settings"))
         born = [c for c in archive.creatures("generation > 0") if None not in c.details["lives"]]
-    chosen = np.random.default_rng(0).choice(len(born), size=args.children, replace=False)
-    children = [born[i] for i in sorted(chosen)]
-    budgets = {"blank, same budget": settings.inherited_life, "blank, longer": settings.blank_life}
+    lives = [c.details["lives"] for c in born]
+    both = [pair for pair in lives if len(pair) == 2]
+    same = [c for c, life in zip(born, lives, strict=True) if len(life) == 1]
+    size = min(args.children, len(same))
+    chosen = np.random.default_rng(0).choice(len(same), size=size, replace=False)
     with ProcessPoolExecutor(settings.together, get_context("spawn")) as pool:
-        waiting = {
-            name: [
-                pool.submit(reach, c.genome, decisions, c.number, tuple(settings.ground))
-                for c in children
-            ]
-            for name, decisions in budgets.items()
-        }
-        scores = {"inherited": [c.details["lives"][0] for c in children]}
-        scores |= {name: [life.result() for life in lives] for name, lives in waiting.items()}
+        waiting = [
+            pool.submit(reach, c.genome, settings.blank_life, c.number, tuple(settings.ground))
+            for c in (same[i] for i in chosen)
+        ]
+        again = [life.result() for life in waiting]
+    pairs = [(same[i].details["lives"][0], blank) for i, blank in zip(chosen, again, strict=True)]
+    print(json.dumps({"muscles changed": compare(both), "same muscles": compare(pairs)}))
 
-    result = {"medians": {n: round(statistics.median(v), 2) for n, v in scores.items()}}
-    for name in budgets:
-        pairs = list(zip(scores["inherited"], scores[name], strict=True))
-        result[f"inherited beats {name}"] = f"{sum(a > b for a, b in pairs)} of {len(pairs)}"
-    print(json.dumps(result))
+
+def compare(pairs: list) -> dict:
+    """Of (inherited, blank) distances."""
+    inherited, blank = zip(*pairs, strict=True)
+    return {
+        "children": len(pairs),
+        "inherited": round(statistics.median(inherited), 2),
+        "blank": round(statistics.median(blank), 2),
+        "inherited is better": sum(a > b for a, b in pairs),
+    }
 
 
 if __name__ == "__main__":
