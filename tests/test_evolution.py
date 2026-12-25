@@ -9,7 +9,7 @@ from evolving_creatures import evolution, life, training
 from evolving_creatures.archive import Archive
 from evolving_creatures.brain import Brain
 from evolving_creatures.course import COLUMNS, ROWS
-from evolving_creatures.evolution import Evolution, Settings
+from evolving_creatures.evolution import Evolution, Settings, species
 from evolving_creatures.recording import Replay
 
 pytestmark = pytest.mark.skipif(not torch.cuda.is_available(), reason="needs an NVIDIA GPU")
@@ -53,10 +53,12 @@ def test_a_run_can_be_interrupted_and_resumed(tmp_path, monkeypatch):
             if creature.alive:
                 assert Brain.load(archive.brain_path(creature.id)).wiring.outputs
         assert len(archive.population()) <= TINY.population
-        for generation in (0, 1):  # the first one born, then any that did better
-            scores = {c.id: c.score for c in creatures if c.genome.generation == generation}
-            filmed = [s for c, s in scores.items() if archive.replay_path(c).exists()]
-            assert max(scores.values()) in filmed and next(iter(scores.values())) in filmed
+        kinds = {(c.genome.generation, species(c.genome)) for c in creatures}
+        for kind in kinds:  # the first one born, then any that did better
+            alike = [c for c in creatures if (c.genome.generation, species(c.genome)) == kind]
+            best_alike = max(alike, key=lambda c: c.score)
+            for creature in (alike[0], best_alike):
+                assert archive.replay_path(creature.id).exists()
         best = history[-1]
         shown = Replay.load(archive.replay_path(best["champion"]))
         assert set(shown.header["course"]["kinds"]) == {"steps"}

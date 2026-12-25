@@ -109,7 +109,7 @@ class Evolution:
     def conceive(self, number: int, generation: int) -> tuple[Order, list[str]]:
         """A random body in the first generation, then a mutated child."""
         settings, name = self.settings, f"c{number}"
-        siblings = [c.score for c in self.archive.creatures("generation = ? AND alive", generation)]
+        siblings = self.archive.creatures("generation = ? AND alive", generation)
         rng = np.random.default_rng([settings.seed, number])
         parent = self.choose_parent(rng) if generation else None
         if parent:
@@ -125,9 +125,12 @@ class Evolution:
             course=generation,
             to_beat=max((c.score for c in self.archive.population()), default=0.0),
             kinds=settings.ground,
-            # The viewer shows the best of each generation as soon as it is born.
+            # The viewer shows the best of each species in each generation, as soon as it is born.
             film=self.archive.replay_path(name),
-            film_above=max(siblings, default=float("-inf")),
+            film_above=max(
+                (c.score for c in siblings if species(c.genome) == species(genome)),
+                default=float("-inf"),
+            ),
         )
         if parent and settings.inherit:
             order = replace(
@@ -182,6 +185,12 @@ class Evolution:
             "mass": round(statistics.mean(c.genome.mass for c in population), 1),
             "rejected": dict(Counter(reasons)),
         }
+
+
+def species(genome: Genome) -> frozenset[str]:
+    """Creatures that inherited the same blocks are of one species: gaining or losing a block
+    starts another. This only tells the viewer what to show; evolution never looks at it."""
+    return frozenset(block.id for block in genome.blocks)
 
 
 def _muscles(genome: Genome) -> set[str]:
