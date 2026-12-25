@@ -4,7 +4,7 @@ use bevy::{prelude::*, ui::RelativeCursorPosition};
 
 use crate::{
     playback::Playback,
-    replay::{Organ, Pose},
+    replay::{Genome, Pose},
     scene::{CurrentReplay, Orbiting, Part, Shown, View, muscle_color},
 };
 
@@ -14,7 +14,7 @@ const PANEL: Color = Color::srgba(1.0, 1.0, 1.0, 0.86);
 const TRACK: Color = Color::srgb(0.84, 0.86, 0.89);
 const ACCENT: Color = Color::srgb(0.22, 0.42, 0.80);
 const HELP: &str = "Space play    Left/Right frame    Up/Down speed    Home restart    \
-                    F follow    C center of mass    Drag orbit    Wheel zoom";
+                    F follow    C center of mass    V sight    Drag orbit    Wheel zoom";
 
 /// Text that changes during playback.
 #[derive(Component, Clone, Copy, PartialEq)]
@@ -88,27 +88,22 @@ fn gauge(parent: &mut ChildSpawnerCommands, bar: Bar, height: f32) {
         });
 }
 
-/// Organs of the same kind together, in the order the body lists them: large bodies have dozens.
-fn by_kind(organs: &[Organ]) -> Vec<(&str, Vec<&Organ>)> {
-    let mut kinds: Vec<(&str, Vec<&Organ>)> = Vec::new();
-    for organ in organs {
-        match kinds.iter_mut().find(|(kind, _)| *kind == organ.kind) {
-            Some((_, others)) => others.push(organ),
-            None => kinds.push((&organ.kind, vec![organ])),
+/// What the body is made of, one kind of part per line.
+fn describe(genome: &Genome) -> Vec<String> {
+    let count = |n: usize, name: &str| format!("{n} {name}{}", if n > 1 { "s" } else { "" });
+    let mut lines = vec![count(genome.blocks.len(), "block")];
+    for kind in ["eye", "balance", "touch"] {
+        let found = genome.senses.iter().filter(|s| s.kind == kind).count();
+        if found > 0 {
+            lines.push(if kind == "eye" { count(found, kind) } else { format!("{kind} x{found}") });
         }
     }
-    kinds
-}
-
-fn describe(kind: &str, organs: &[&Organ]) -> String {
-    let count = if organs.len() > 1 { format!(" x{}", organs.len()) } else { String::new() };
-    let forces = || organs.iter().filter_map(|o| o.force);
-    let (weakest, strongest) = (forces().fold(f32::MAX, f32::min), forces().fold(0.0, f32::max));
-    match strongest {
-        0.0 => format!("{kind}{count}"),
-        _ if weakest.round() == strongest.round() => format!("{kind}{count}, {strongest:.0} N"),
-        _ => format!("{kind}{count}, {weakest:.0} to {strongest:.0} N"),
+    let forces = || genome.muscles.iter().map(|m| m.force);
+    if let (Some(weak), Some(strong)) = (forces().reduce(f32::min), forces().reduce(f32::max)) {
+        let muscles = count(genome.muscles.len(), "muscle");
+        lines.push(format!("{muscles}, {weak:.0} to {strong:.0} N"));
     }
+    lines
 }
 
 pub fn spawn(mut commands: Commands, replay: Res<CurrentReplay>) {
@@ -151,39 +146,22 @@ pub fn spawn(mut commands: Commands, replay: Res<CurrentReplay>) {
         line("Energy", String::new(), Some(Live::Energy));
         gauge(card, Bar::Energy, 6.0);
 
-        card.spawn((
-            text(
-                format!("Segments: {}, organs: {}", genome.segments.len(), genome.organs.len()),
-                13.0,
-                FAINT,
-            ),
-            Node { margin: UiRect::top(px(8)), ..default() },
-        ));
-        for (kind, organs) in by_kind(&genome.organs) {
-            card.spawn(text(describe(kind, &organs), 13.0, INK));
-            if kind == "muscle" {
-                let dots = Node {
-                    flex_wrap: FlexWrap::Wrap,
-                    column_gap: px(6),
-                    row_gap: px(6),
-                    ..default()
-                };
-                card.spawn(dots).with_children(|r| {
-                    for muscle in 0..organs.len() {
-                        r.spawn((
-                            Node {
-                                width: px(10),
-                                height: px(10),
-                                border_radius: BorderRadius::MAX,
-                                ..default()
-                            },
-                            BackgroundColor(TRACK),
-                            MuscleDot(muscle),
-                        ));
-                    }
-                });
-            }
+        card.spawn(Node { height: px(4), ..default() });
+        for line in describe(genome) {
+            card.spawn(text(line, 13.0, INK));
         }
+        let dots =
+            Node { flex_wrap: FlexWrap::Wrap, column_gap: px(6), row_gap: px(6), ..default() };
+        card.spawn(dots).with_children(|r| {
+            for muscle in 0..genome.muscles.len() {
+                let round = BorderRadius::MAX;
+                r.spawn((
+                    Node { width: px(10), height: px(10), border_radius: round, ..default() },
+                    BackgroundColor(TRACK),
+                    MuscleDot(muscle),
+                ));
+            }
+        });
     });
 
     let bar = Node {
@@ -251,9 +229,14 @@ pub fn keyboard(
             KeyCode::ArrowDown => playback.slower(),
             KeyCode::Home => playback.seek(0.0),
             KeyCode::KeyF => view.follow = !view.follow,
-            KeyCode::KeyC => {
+            KeyCode::KeyC | KeyCode::KeyV => {
                 for (part, mut visibility) in &mut marks {
-                    if matches!(part, Part::Center | Part::Plumb) {
+                    let asked = match part {
+                        Part::Center | Part::Plumb => *key == KeyCode::KeyC,
+                        Part::Ray { .. } => *key == KeyCode::KeyV,
+                        _ => false,
+                    };
+                    if asked {
                         visibility.toggle_inherited_hidden();
                     }
                 }
@@ -342,7 +325,10 @@ fn speed(before: &Pose, now: &Pose, playback: &Playback) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{replay::tests::sample, scene};
+    use crate::{
+        replay::{Block, Muscle, Sense, tests::sample},
+        scene,
+    };
 
     /// The real panels and controls, without a window. The sample run has two frames.
     fn app() -> App {
@@ -432,17 +418,16 @@ mod tests {
     }
 
     #[test]
-    fn organs_are_listed_by_kind() {
-        let organ = |kind: &str, force| Organ { id: String::new(), kind: kind.into(), force };
-        let organs = [
-            organ("muscle", Some(300.0)),
-            organ("brain", None),
-            organ("muscle", Some(70.2)),
-            organ("brain", None),
-            organ("reserve", None),
-        ];
-        let lines: Vec<String> = by_kind(&organs).iter().map(|(k, o)| describe(k, o)).collect();
-        assert_eq!(lines, ["muscle x2, 70 to 300 N", "brain x2", "reserve"]);
-        assert_eq!(describe("muscle", &[&organs[0]]), "muscle, 300 N");
+    fn parts_are_counted_by_kind() {
+        let sense = |kind: &str| Sense { kind: kind.into() };
+        let genome = Genome {
+            id: String::new(),
+            parent: None,
+            generation: 0,
+            blocks: vec![Block { size: [0.1; 3] }],
+            muscles: vec![Muscle { force: 300.0 }, Muscle { force: 70.2 }],
+            senses: vec![sense("eye"), sense("touch"), sense("eye")],
+        };
+        assert_eq!(describe(&genome), ["1 block", "2 eyes", "touch x1", "2 muscles, 70 to 300 N"]);
     }
 }
