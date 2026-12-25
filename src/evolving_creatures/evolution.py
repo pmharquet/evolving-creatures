@@ -89,6 +89,7 @@ class Evolution:
     def conceive(self, number: int, generation: int) -> tuple[Order, list[str]]:
         """A random body in the first generation, then a mutated child."""
         settings, name = self.settings, f"c{number}"
+        siblings = [c.score for c in self.archive.creatures("generation = ? AND alive", generation)]
         rng = np.random.default_rng([settings.seed, number])
         parent = self.choose_parent(rng) if generation else None
         if parent:
@@ -104,6 +105,9 @@ class Evolution:
             course=generation,
             to_beat=max((c.score for c in self.archive.population()), default=0.0),
             kinds=settings.ground,
+            # The viewer shows the best of each generation as soon as it is born.
+            film=self.archive.replay_path(name),
+            film_above=max(siblings, default=float("-inf")),
         )
         if parent and settings.inherit:
             order = replace(
@@ -136,7 +140,7 @@ class Evolution:
         self.archive.add(Creature(number, order.genome, alive, score, changes, details))
 
     def film_the_best(self) -> None:
-        """A replay of the best creature alive, for the viewer."""
+        """A replay of the best creature alive, unless it was already filmed at birth."""
         best = max(self.archive.population(), key=lambda c: c.score)
         path = self.archive.replay_path(best.id)
         if not path.exists():
