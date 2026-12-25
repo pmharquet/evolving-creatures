@@ -10,6 +10,8 @@ pub struct Playback {
     /// Counted in frames, so that pausing and stepping land exactly on recorded frames.
     pub position: f64,
     pub playing: bool,
+    /// Starts again by itself when the end is reached.
+    pub repeat: bool,
     last_frame: f64,
     frame_rate: f64,
     speed: usize,
@@ -20,10 +22,17 @@ impl Playback {
         Self {
             position: 0.0,
             playing: true,
+            repeat: false,
             last_frame: last_frame as f64,
             frame_rate,
             speed: NORMAL,
         }
+    }
+
+    /// The start of another recording, at the same pace.
+    pub fn restart(&mut self, last_frame: usize, frame_rate: f64) {
+        (self.last_frame, self.frame_rate) = (last_frame as f64, frame_rate);
+        self.position = 0.0;
     }
 
     pub fn advance(&mut self, seconds: f64) {
@@ -32,8 +41,8 @@ impl Playback {
         }
         self.position += seconds * self.frame_rate * self.speed();
         if self.position >= self.last_frame {
-            self.position = self.last_frame;
-            self.playing = false;
+            self.position = if self.repeat { 0.0 } else { self.last_frame };
+            self.playing = self.repeat;
         }
     }
 
@@ -93,6 +102,16 @@ mod tests {
         assert_eq!((p.position, p.playing), (100.0, false));
         p.toggle();
         assert_eq!((p.position, p.playing), (0.0, true));
+    }
+
+    #[test]
+    fn a_followed_run_repeats_and_keeps_its_pace_for_the_next() {
+        let mut p = Playback { repeat: true, ..Playback::new(100, 50.0) };
+        p.faster();
+        p.advance(1.0);
+        assert_eq!((p.position, p.playing), (0.0, true));
+        p.restart(300, 50.0);
+        assert_eq!((p.speed(), p.duration(), p.playing), (2.0, 6.0, true));
     }
 
     #[test]

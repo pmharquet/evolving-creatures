@@ -3,9 +3,10 @@
 use bevy::{prelude::*, ui::RelativeCursorPosition};
 
 use crate::{
+    live::Watch,
     playback::Playback,
     replay::{Genome, Pose},
-    scene::{CurrentReplay, Orbiting, Part, Shown, View, muscle_color},
+    scene::{CurrentReplay, Marks, OfReplay, Orbiting, Shown, View, muscle_color},
 };
 
 const INK: Color = Color::srgb(0.13, 0.15, 0.19);
@@ -13,6 +14,8 @@ const FAINT: Color = Color::srgb(0.42, 0.45, 0.51);
 const PANEL: Color = Color::srgba(1.0, 1.0, 1.0, 0.86);
 const TRACK: Color = Color::srgb(0.84, 0.86, 0.89);
 const ACCENT: Color = Color::srgb(0.22, 0.42, 0.80);
+const CHOSEN: Color = Color::srgba(0.22, 0.42, 0.80, 0.16);
+const LISTED: usize = 14; // generations at once; more would run into the playback bar
 const HELP: &str = "Space play    Left/Right frame    Up/Down speed    Home restart    \
                     F follow    C center of mass    V sight    Drag orbit    Wheel zoom";
 
@@ -38,12 +41,19 @@ pub enum Bar {
 #[derive(Component)]
 pub struct MuscleDot(usize);
 
-/// Clickable parts of the playback bar.
+/// What can be clicked.
 #[derive(Component, Clone, Copy, PartialEq)]
 pub enum Control {
     Play,
     Timeline,
+    Generation(u32),
+    /// Follow the newest generation.
+    Newest,
 }
+
+/// The list of generations of a run being watched.
+#[derive(Component)]
+pub struct Generations;
 
 /// Areas where dragging must not turn the camera.
 #[derive(Component)]
@@ -106,7 +116,8 @@ fn describe(genome: &Genome) -> Vec<String> {
     lines
 }
 
-pub fn spawn(mut commands: Commands, replay: Res<CurrentReplay>) {
+/// Who is on stage.
+pub fn spawn_card(mut commands: Commands, replay: Res<CurrentReplay>) {
     let header = &replay.0.header;
     let genome = &header.genome;
     let card = Node {
@@ -118,7 +129,7 @@ pub fn spawn(mut commands: Commands, replay: Res<CurrentReplay>) {
         row_gap: px(6),
         ..default()
     };
-    commands.spawn(panel(card)).with_children(|card| {
+    commands.spawn((OfReplay, panel(card))).with_children(|card| {
         card.spawn(text(genome.id.clone(), 22.0, INK));
         let origin = match &genome.parent {
             Some(parent) => format!("generation {}, child of {parent}", genome.generation),
@@ -163,7 +174,9 @@ pub fn spawn(mut commands: Commands, replay: Res<CurrentReplay>) {
             }
         });
     });
+}
 
+pub fn spawn_bar(mut commands: Commands) {
     let bar = Node {
         left: px(16),
         right: px(16),
@@ -214,11 +227,81 @@ pub fn spawn(mut commands: Commands, replay: Res<CurrentReplay>) {
     });
 }
 
+/// One line per generation, newest first, with its best creature. Drawn again at every change.
+pub fn list_generations(
+    mut commands: Commands,
+    watch: Option<Res<Watch>>,
+    old: Query<Entity, With<Generations>>,
+) {
+    let Some(watch) = watch.filter(|w| w.is_changed()) else { return };
+    for entity in &old {
+        commands.entity(entity).despawn();
+    }
+    let shown = watch.wanted().map(|c| c.generation);
+    // The one on stage stays in sight, however long the list.
+    let newest_first: Vec<_> = watch.champions.iter().rev().collect();
+    let place = newest_first.iter().position(|c| Some(c.generation) == shown).unwrap_or(0);
+    let last = newest_first.len().min((place + LISTED / 2).max(LISTED));
+
+    let list = Node {
+        right: px(16),
+        top: px(16),
+        width: px(230),
+        padding: UiRect::all(px(12)),
+        flex_direction: FlexDirection::Column,
+        row_gap: px(2),
+        ..default()
+    };
+    let line = |padding| Node {
+        justify_content: JustifyContent::SpaceBetween,
+        align_items: AlignItems::Center,
+        column_gap: px(10),
+        padding,
+        border_radius: BorderRadius::all(px(6)),
+        ..default()
+    };
+    commands.spawn((Generations, panel(list))).with_children(|list| {
+        list.spawn(line(UiRect::new(px(8), px(0), px(0), px(6)))).with_children(|r| {
+            r.spawn(text(watch.name(), 14.0, INK));
+            let live = watch.chosen.is_none();
+            r.spawn((
+                Control::Newest,
+                RelativeCursorPosition::default(),
+                line(UiRect::axes(px(10), px(4))),
+                BackgroundColor(if live { ACCENT } else { TRACK }),
+            ))
+            .with_children(|b| {
+                b.spawn(text("Live", 13.0, if live { Color::WHITE } else { FAINT }));
+            });
+        });
+        for champion in &newest_first[last.saturating_sub(LISTED)..last] {
+            let chosen = Some(champion.generation) == shown;
+            list.spawn((
+                Control::Generation(champion.generation),
+                RelativeCursorPosition::default(),
+                line(UiRect::axes(px(8), px(4))),
+                BackgroundColor(if chosen { CHOSEN } else { Color::NONE }),
+            ))
+            .with_children(|r| {
+                let column = |width| Node { width: px(width), ..default() };
+                r.spawn((text(format!("Gen {}", champion.generation), 13.0, FAINT), column(58)));
+                r.spawn((text(champion.id.clone(), 13.0, INK), column(50)));
+                r.spawn(text(format!("{:.2} m", champion.score), 13.0, INK));
+            });
+        }
+        list.spawn(line(UiRect::new(px(8), px(8), px(6), px(0)))).with_children(|r| {
+            r.spawn(text("PgUp/PgDn browse", 11.0, FAINT));
+            r.spawn(text("L live", 11.0, FAINT));
+        });
+    });
+}
+
 pub fn keyboard(
     keys: Res<ButtonInput<KeyCode>>,
     mut playback: ResMut<Playback>,
     mut view: Single<&mut View>,
-    mut marks: Query<(&Part, &mut Visibility)>,
+    mut marks: ResMut<Marks>,
+    mut watch: Option<ResMut<Watch>>,
 ) {
     for key in keys.get_just_pressed() {
         match key {
@@ -229,15 +312,13 @@ pub fn keyboard(
             KeyCode::ArrowDown => playback.slower(),
             KeyCode::Home => playback.seek(0.0),
             KeyCode::KeyF => view.follow = !view.follow,
-            KeyCode::KeyC | KeyCode::KeyV => {
-                for (part, mut visibility) in &mut marks {
-                    let asked = match part {
-                        Part::Center | Part::Plumb => *key == KeyCode::KeyC,
-                        Part::Ray { .. } => *key == KeyCode::KeyV,
-                        _ => false,
-                    };
-                    if asked {
-                        visibility.toggle_inherited_hidden();
+            KeyCode::KeyC => marks.center = !marks.center,
+            KeyCode::KeyV => marks.sight = !marks.sight,
+            KeyCode::PageUp | KeyCode::PageDown | KeyCode::KeyL => {
+                if let Some(watch) = &mut watch {
+                    match key {
+                        KeyCode::KeyL => watch.choose(None),
+                        _ => watch.turn(*key == KeyCode::PageUp),
                     }
                 }
             }
@@ -251,6 +332,7 @@ pub fn mouse(
     controls: Query<(&Control, &RelativeCursorPosition)>,
     panels: Query<&RelativeCursorPosition, With<Panel>>,
     mut playback: ResMut<Playback>,
+    mut watch: Option<ResMut<Watch>>,
     mut orbiting: ResMut<Orbiting>,
     mut scrubbing: Local<bool>,
 ) {
@@ -270,6 +352,15 @@ pub fn mouse(
                 *scrubbing |= pressed && cursor.cursor_over;
                 if let (true, Some(at)) = (*scrubbing, cursor.normalized) {
                     playback.seek(f64::from(at.x) + 0.5);
+                }
+            }
+            Control::Generation(_) | Control::Newest if pressed && cursor.cursor_over => {
+                let chosen = match control {
+                    Control::Generation(generation) => Some(*generation),
+                    _ => None,
+                };
+                if let Some(watch) = &mut watch {
+                    watch.choose(chosen);
                 }
             }
             _ => {}
@@ -324,10 +415,18 @@ fn speed(before: &Pose, now: &Pose, playback: &Playback) -> f32 {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
+    use bevy::{
+        input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll},
+        time::TimeUpdateStrategy,
+    };
+
     use super::*;
     use crate::{
+        live::tests::{folder, write},
         replay::{Block, Muscle, Sense, tests::sample},
-        scene,
+        scene::{Part, Stage},
     };
 
     /// The real panels and controls, without a window. The sample run has two frames.
@@ -335,16 +434,22 @@ mod tests {
         let replay = sample();
         let mut app = App::new();
         app.add_plugins(MinimalPlugins)
+            // Time stands still: only the user moves the playback.
+            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO))
             .init_resource::<Assets<Mesh>>()
             .init_resource::<Assets<StandardMaterial>>()
+            .init_resource::<Assets<Image>>()
+            .init_resource::<AccumulatedMouseMotion>()
+            .init_resource::<AccumulatedMouseScroll>()
             .init_resource::<ButtonInput<KeyCode>>()
             .init_resource::<ButtonInput<MouseButton>>()
             .init_resource::<Orbiting>()
+            .init_resource::<Marks>()
             .insert_resource(Shown(replay.pose(0.0)))
             .insert_resource(Playback::new(100, 50.0))
             .insert_resource(CurrentReplay(replay))
-            .add_systems(Startup, (scene::spawn_creature, spawn))
-            .add_systems(Update, (keyboard, mouse, scene::show_pose, update).chain());
+            .add_systems(Startup, spawn_bar)
+            .add_systems(Update, crate::systems());
         let view = View { focus: Vec3::ZERO, yaw: 0.0, pitch: 0.3, distance: 2.0, follow: true };
         app.world_mut().spawn(view);
         app.update();
@@ -415,6 +520,48 @@ mod tests {
         cursor::<With<Control>>(&mut app, Some(Control::Play), 0.0);
         click(&mut app);
         assert!(!app.world().resource::<Playback>().playing);
+    }
+
+    #[test]
+    fn marks_appear_on_demand() {
+        let mut app = app();
+        let visible = |app: &mut App| {
+            let mut parts = app.world_mut().query::<(&Part, &Visibility)>();
+            let center = parts.iter(app.world()).find(|(p, _)| matches!(p, Part::Center));
+            *center.unwrap().1 != Visibility::Hidden
+        };
+        assert!(!visible(&mut app));
+        press(&mut app, KeyCode::KeyC);
+        assert!(visible(&mut app));
+        press(&mut app, KeyCode::KeyC);
+        assert!(!visible(&mut app));
+    }
+
+    #[test]
+    fn a_click_on_a_generation_changes_the_creature() {
+        let run = folder("click");
+        write(&run, "c1", 0, 1.0, 90);
+        write(&run, "c2", 1, 2.0, 80);
+        let mut app = app();
+        app.insert_resource(Watch::new(&run).unwrap());
+        app.update();
+        let state = |app: &mut App| {
+            let stages = app.world_mut().query::<&Stage>().iter(app.world()).count();
+            let lists = app.world_mut().query::<&Generations>().iter(app.world()).count();
+            assert_eq!((stages, lists), (1, 1), "the previous one must leave");
+            app.world().resource::<CurrentReplay>().0.header.genome.id.clone()
+        };
+        assert_eq!(state(&mut app), "c2");
+        cursor::<With<Control>>(&mut app, Some(Control::Generation(0)), 0.0);
+        click(&mut app);
+        assert_eq!(state(&mut app), "c1");
+        press(&mut app, KeyCode::PageUp);
+        assert_eq!(state(&mut app), "c2");
+        press(&mut app, KeyCode::PageDown);
+        assert_eq!(state(&mut app), "c1");
+        press(&mut app, KeyCode::KeyL);
+        assert_eq!(state(&mut app), "c2");
+        assert_eq!(app.world().resource::<Watch>().chosen, None);
     }
 
     #[test]
