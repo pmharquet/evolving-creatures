@@ -1,37 +1,31 @@
 """Water without fluid simulation: buoyancy and drag on each piece of the body.
 
+Nothing is a fin: a flat block pushes water with its wide faces and slips along the others.
 Added to MuJoCo Warp as one more kernel, run before every physics step.
 """
 
 import math
 from dataclasses import dataclass
+from itertools import product
 
 import mujoco
-import numpy as np
 import warp as wp
 
-from .body import locate
-from .genome import DENSITY, Fin, Float, Genome
+from .anatomy import surface
+from .genome import DENSITY, Genome
 
-# Creatures weigh 0.14 kg per liter, so real water would throw them out like corks. This one
-# is a little lighter than bare segments: without a float, bodies slowly sink.
-WATER = 0.9 * DENSITY  # kg/m3
-PIECES = 4  # per segment
-CROSS_DRAG, SKIN_DRAG, PLATE_DRAG = 1.2, 0.05, 2.0
-FIN_AREA = 0.03  # m2
-FLOAT_LIFT = 0.5  # kg carried by a float
+# Flesh weighs as much as the water it displaces: only muscles pull a body down.
+WATER = DENSITY  # kg/m3
+CUTS = (4, 2, 2)  # pieces of a block along its length, width and height
+DRAG = 1.2  # of a face pushed straight through water
 
 
 @wp.struct
 class Piece:
     body: int
-    position: wp.vec3  # in the frame of its segment
-    axis: wp.vec3
-    normal: wp.vec3  # of the fin, if it is one
+    position: wp.vec3  # in the frame of its block
     volume: float
-    half_height: float  # to go smoothly from dry to submerged
-    area: float  # facing the flow, across the axis
-    plate: float  # fin area
+    faces: wp.vec3  # its share of the block's faces across each axis
 
 
 @dataclass
@@ -46,35 +40,17 @@ class Lanes:
 
 
 def pieces(genome: Genome, model: mujoco.MjModel) -> wp.array:
-    found, by_id = [], {s.id: s for s in genome.segments}
-    for s in genome.segments:
-        volume = math.pi * s.radius**2 * (s.length + 4 / 3 * s.radius)
-        for i in range(PIECES):
+    found = []
+    for block in genome.blocks:
+        volume = math.prod(block.size)
+        for cell in product(*map(range, CUTS)):
             piece = Piece()
-            piece.body = model.body(s.id).id
-            piece.position = wp.vec3((i + 0.5) / PIECES * s.length, 0.0, 0.0)
-            piece.axis = wp.vec3(1.0, 0.0, 0.0)
-            piece.volume, piece.half_height = volume / PIECES, s.radius
-            piece.area = 2 * s.radius * s.length / PIECES
+            piece.body = model.body(block.id).id
+            at = [(2 * i + 1) / n - 1 for i, n in zip(cell, CUTS, strict=True)]
+            piece.position = wp.vec3(*surface(block, at))
+            piece.volume = volume / math.prod(CUTS)
+            piece.faces = wp.vec3(*(volume / size / math.prod(CUTS) for size in block.size))
             found.append(piece)
-    for organ in genome.organs:
-        if not isinstance(organ, Fin | Float):
-            continue
-        segment = by_id[organ.on.segment]
-        point = locate(segment, organ.on)
-        piece = Piece()
-        piece.body = model.body(segment.id).id
-        piece.position = wp.vec3(*point)
-        piece.axis = wp.vec3(1.0, 0.0, 0.0)
-        piece.half_height = 0.05
-        if isinstance(organ, Float):
-            piece.volume = FLOAT_LIFT / WATER
-        else:
-            # A blade along the segment, standing out from it.
-            outward = np.array([0, *point[1:]]) / segment.radius
-            piece.normal = wp.vec3(*np.cross([1.0, 0, 0], outward))
-            piece.plate = FIN_AREA
-        found.append(piece)
     return wp.array(found, dtype=Piece, device="cuda:0")
 
 
@@ -104,7 +80,8 @@ def push(
     place = point + origin[world]
     column = wp.clamp(int((place[0] - first) / cell), 0, level.shape[1] - 1)
     depth = level[lane[world], column] - place[2]
-    wet = wp.clamp(0.5 + depth / (2.0 * piece.half_height), 0.0, 1.0)
+    # From dry to submerged over its own size, whichever way it is turned.
+    wet = wp.clamp(0.5 + depth / wp.cbrt(piece.volume), 0.0, 1.0)
     if wet <= 0.0:
         return
 
@@ -113,17 +90,11 @@ def push(
     velocity = wp.spatial_bottom(spatial) + wp.cross(
         wp.spatial_top(spatial), point - subtree_com[world, 1]
     )
-    axis = wp.quat_rotate(turn, piece.axis)
-    along = wp.dot(velocity, axis) * axis
-    across = velocity - along
-    normal = wp.quat_rotate(turn, piece.normal)
-    through = wp.dot(velocity, normal)
-    drag = (
-        piece.area
-        * (CROSS_DRAG * wp.length(across) * across + SKIN_DRAG * wp.length(along) * along)
-        + PLATE_DRAG * piece.plate * wp.abs(through) * through * normal
-    )
-    force = wet * WATER * (wp.vec3(0.0, 0.0, gravity * piece.volume) - 0.5 * drag)
+    flow = wp.quat_rotate_inv(turn, velocity)
+    # Each pair of faces resists on its own.
+    drag = wp.cw_mul(piece.faces, wp.cw_mul(flow, wp.abs(flow)))
+    lift = wp.vec3(0.0, 0.0, gravity * piece.volume)
+    force = wet * WATER * (lift - 0.5 * DRAG * wp.quat_rotate(turn, drag))
     torque = wp.cross(point - xipos[world, body], force)
     wp.atomic_add(xfrc, world, body, wp.spatial_vector(force, torque))
 
