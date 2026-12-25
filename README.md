@@ -65,6 +65,7 @@ cargo test --manifest-path viewer/Cargo.toml
 | PgUp, PgDn | Best creature of the next or previous generation |
 | S | Best creature of the next species, in the same generation |
 | L | Back to the newest one, live |
+| T | Family tree of the run |
 | Drag, wheel | Turn around, zoom |
 
 `uv run pytest` also compares the viewer with the simulator, once the viewer is built.
