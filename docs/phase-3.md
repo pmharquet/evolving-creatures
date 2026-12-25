@@ -203,6 +203,41 @@ shuffles forward the same way. The others hardly had a chance: 49 of the 64 foun
 child. Luck has a large part in it: children of the founder c16 reached 7.5 m here,
 and only 0.7 m in the first run.
 
+## A third evolution: a shelter for newcomers
+
+Same 64 founders and same course as the second one, with one birth in four kept for newcomers.
+
+| Generation | Median, no shelter | Median, outside the shelter | Best, no shelter | Best, outside | Best, inside |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 2 | 4.98 m | 3.06 m | 8.13 m | 7.75 m | 7.53 m |
+| 3 | 5.90 m | 4.66 m | 10.00 m | 8.49 m | **12.93 m** |
+| 4 | 6.57 m | 6.50 m | 10.96 m | 11.85 m | 2.09 m |
+| 6 | 10.54 m | 8.54 m | 12.53 m | 13.10 m | 4.19 m |
+| 8 | **12.54 m** | 9.65 m | **14.85 m** | 14.38 m | 2.52 m |
+| 9 | | 9.39 m | | 14.47 m | 4.15 m |
+
+On courses that no generation had seen, the creatures outside the shelter cover 7.66 m, against
+12.36 m without a shelter. The best three went as far, within 1%, for 20 s with physics five times
+finer.
+
+![The champion of the second evolution, and that of the third](shelter.jpg)
+
+Left, the champion without a shelter: 6 blocks, 9 kg, close to the ground. Right, the champion with
+one: 9 blocks, 22 kg, on long legs. Each picture is framed on its animal.
+
+**A newcomer took over.** The random body c87, born in the first wave, covered 2.1 m. Its line
+reached 7.5 m, then 12.9 m, before it left the shelter. Three generations later it held 94% of
+births, and the family that won both earlier runs was gone.
+
+**But only the first wave got through.** Waves 2 and 3 ended at 4.2 m at best, while the others
+already covered 8 to 9 m. Two children were born to the second wave after it left. Three generations
+are enough at the start of a run, not later.
+
+**And one family still wins everything.** The shelter changes which one, not how many. A tournament
+of 4 among 64 spreads the best line to everyone in about 4 generations (Goldberg and Deb), and only
+in 6 with 576 creatures: a larger population would not solve it. Creatures that compete only with
+those that resemble them might.
+
 ## Limits
 
 - One run for each rule, one seed, one scenery.
@@ -239,5 +274,8 @@ What this phase takes from published work:
   [arXiv:1706.06133](https://arxiv.org/abs/1706.06133). They protect each changed body; here a whole
   wave shares a shelter. Groups of like age that only compete with each other come from Hornby,
   *ALPS*, 2006, [doi:10.1145/1143997.1144142](https://doi.org/10.1145/1143997.1144142).
+- How fast a tournament spreads the best line: Goldberg and Deb, *A comparative analysis of selection
+  schemes used in genetic algorithms*, 1991,
+  [doi:10.1016/B978-0-08-050684-5.50008-2](https://doi.org/10.1016/B978-0-08-050684-5.50008-2).
 - The learning algorithm, PPO: Schulman, Wolski, Dhariwal, Radford and Klimov, *Proximal policy
   optimization algorithms*, 2017, [arXiv:1707.06347](https://arxiv.org/abs/1707.06347).
