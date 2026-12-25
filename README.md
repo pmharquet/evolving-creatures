@@ -47,8 +47,9 @@ Needs [Rust](https://rustup.rs/), not the NVIDIA GPU. The first build takes abou
 the next ones a few seconds.
 
 ```sh
-cargo run --manifest-path viewer/Cargo.toml                       # newest replay in runs/
-cargo run --manifest-path viewer/Cargo.toml -- path/to/run.replay
+cargo run --manifest-path viewer/Cargo.toml                       # follows the newest run, live
+cargo run --manifest-path viewer/Cargo.toml -- runs/plain         # or this one
+cargo run --manifest-path viewer/Cargo.toml -- path/to/run.replay # or plays a single file
 cargo test --manifest-path viewer/Cargo.toml
 ```
 
@@ -61,6 +62,8 @@ cargo test --manifest-path viewer/Cargo.toml
 | F | Follow the creature, or let the camera free |
 | C | Show or hide the center of mass |
 | V | Show or hide what eyes see |
+| PgUp, PgDn | Best creature of the next or previous generation |
+| L | Back to the newest one, live |
 | Drag, wheel | Turn around, zoom |
 
 `uv run pytest` also compares the viewer with the simulator, once the viewer is built.
