@@ -38,6 +38,8 @@ BUD = 0.4
 # Spread of the size of a block from parent to child, all dimensions together. Before any learning,
 # a gait keeps 70% of its distance when a block changes by a quarter, but 15% when it grows by 1.7.
 GROWTH = 0.25
+LARGE_CHANGES = (2, 4)  # how many make an overhaul
+RESHAPE = 0.5  # spread of each dimension in an overhaul: it often doubles or halves
 SPRINGS = (0.1, 500.0)
 FORCES = (20.0, 10_000.0)
 # Of a new muscle: how many times it could hold the whole body up at the middle of the block.
@@ -199,16 +201,19 @@ class Mutator:
         """A muscle, a sense, or a block that carries no other, with what is on it."""
         carriers = {b.parent for b in genome.blocks}
         ends = [b for b in genome.blocks[1:] if b.id not in carriers]
-        part = self.pick((*genome.muscles, *genome.senses, *ends))
-        smaller = replace(
-            genome,
-            blocks=tuple(b for b in genome.blocks if b is not part),
-            muscles=tuple(m for m in genome.muscles if part.id not in (m.id, m.block)),
-            senses=tuple(s for s in genome.senses if part.id not in (s.id, s.block)),
-        )
-        if not smaller.muscles:
-            raise InvalidGenome("nothing left to move")
-        return smaller
+        return _without(genome, {self.pick((*genome.muscles, *genome.senses, *ends)).id})
+
+    def cut(self, genome: Genome) -> Genome:
+        """A block and all the blocks it carries."""
+        gone = {self.pick(genome.blocks[1:]).id}
+        for _ in genome.blocks:
+            gone |= {b.id for b in genome.blocks if b.parent in gone}
+        return _without(genome, gone)
+
+    def reshape(self, genome: Genome) -> Genome:
+        """Another size and other proportions altogether."""
+        by = tuple(self.rng.lognormal(0, RESHAPE, 3))
+        return _resize(genome, self.pick(genome.blocks), by)
 
 
 Mutation = Callable[[Mutator, Genome], Genome]
@@ -219,15 +224,21 @@ SHARES: dict[Mutation, float] = {
     Mutator.add_sense: 9,
     Mutator.remove: 12,
 }
+OVERHAUL: dict[Mutation, float] = {
+    Mutator.add_large_block: 1,
+    Mutator.cut: 1,
+    Mutator.reshape: 1,
+}
 
 
-def founder(name: str, rng: np.random.Generator) -> Genome:
+def founder(name: str, rng: np.random.Generator, generation: int = 0) -> Genome:
     """A random body: one block, then others wherever they fit."""
     mutator = Mutator(name, rng)
     for _ in range(ATTEMPTS):
         size = tuple(round(mutator.between(*limits), 3) for limits in NEW_SIZE)
         heading = round(rng.uniform(-180, 180), 1)
-        genome = Genome(name, (Block(mutator.name("block"), size),), heading=heading)
+        block = Block(mutator.name("block"), size)
+        genome = Genome(name, (block,), generation=generation, heading=heading)
         steps = [Mutator.add_large_block] * (rng.integers(*FOUNDER_BLOCKS) - 1)
         steps += [Mutator.add_sense] * rng.integers(*FOUNDER_SENSES, endpoint=True)
         for step in steps:
@@ -241,11 +252,33 @@ def mutate(
     parent: Genome, child: str, rng: np.random.Generator, generation: int
 ) -> tuple[Genome, list[str]]:
     """A viable child of `parent`, one to three mutations away, and the names of these."""
-    kinds, weights = list(SHARES), np.array(list(SHARES.values()), float)
+    return _vary(parent, child, rng, generation, SHARES, lambda: 1 + rng.choice(3, p=COUNTS))
+
+
+def overhaul(
+    parent: Genome, child: str, rng: np.random.Generator, generation: int
+) -> tuple[Genome, list[str]]:
+    """A viable body made from that of `parent` by a few large changes, and the names of these."""
+
+    def count() -> int:
+        return rng.integers(*LARGE_CHANGES, endpoint=True)
+
+    return _vary(parent, child, rng, generation, OVERHAUL, count)
+
+
+def _vary(
+    parent: Genome,
+    child: str,
+    rng: np.random.Generator,
+    generation: int,
+    shares: dict[Mutation, float],
+    count: Callable[[], int],
+) -> tuple[Genome, list[str]]:
+    kinds, weights = list(shares), np.array(list(shares.values()), float)
     weights /= weights.sum()
     mutator = Mutator(child, rng)
     for _ in range(ATTEMPTS):
-        drawn = rng.choice(len(kinds), size=1 + rng.choice(3, p=COUNTS), p=weights)
+        drawn = rng.choice(len(kinds), size=count(), p=weights)
         genome = replace(parent, id=child, parent=parent.id, generation=generation)
         for kind in drawn:
             genome = genome and _attempt(mutator, kinds[kind], genome)
@@ -284,6 +317,19 @@ def _resize(genome: Genome, block: Block, by: Vector) -> Genome:
         force = round(float(np.clip(muscle.force * growth**2, *FORCES)), 4)
         genome = _swap(genome, muscle, replace(muscle, force=force))
     return _swap(genome, block, replace(block, size=size, joint=joint))
+
+
+def _without(genome: Genome, gone: set[str]) -> Genome:
+    """Blocks leave with the muscles and senses they hold."""
+    smaller = replace(
+        genome,
+        blocks=tuple(b for b in genome.blocks if b.id not in gone),
+        muscles=tuple(m for m in genome.muscles if gone.isdisjoint((m.id, m.block))),
+        senses=tuple(s for s in genome.senses if gone.isdisjoint((s.id, s.block))),
+    )
+    if not smaller.muscles:
+        raise InvalidGenome("nothing left to move")
+    return smaller
 
 
 def _swap(genome: Genome, old, new) -> Genome:
