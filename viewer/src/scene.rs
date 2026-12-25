@@ -105,6 +105,13 @@ fn edges(size: Vec3) -> impl Iterator<Item = (Vec3, Vec3)> {
     })
 }
 
+/// Makes a bone long enough to hold the muscles attached along it.
+fn reach([from, to]: [f32; 2], held: impl Iterator<Item = f32>, radius: f32) -> (f32, f32) {
+    // Its round tips hold what lies a little further.
+    let spare = 0.7 * radius;
+    held.fold((from, to), |(from, to), x| (from.min(x + spare), to.max(x - spare)))
+}
+
 /// Meshes and materials that many parts share.
 struct Look {
     cube: Handle<Mesh>,
@@ -194,9 +201,15 @@ pub fn spawn_creature(
         width.min(height)
     };
 
-    for [start, end] in &header.bones {
+    for (i, [start, end]) in header.bones.iter().enumerate() {
         let radius = (0.09 * thickness(start) + 0.004).clamp(0.005, 0.014);
-        let (from, to) = (Vec3::from(start.position), Vec3::from(end.position));
+        let (mut from, mut to) = (Vec3::from(start.position), Vec3::from(end.position));
+        // The first bone of a block goes along it; the others lead to joints.
+        if i == 0 || header.bones[i - 1][0].block != start.block {
+            let tips = header.muscles.iter().flat_map(|stops| [&stops[0], &stops[3]]);
+            let held = tips.filter(|tip| tip.block == start.block).map(|tip| tip.position[0]);
+            (from.x, to.x) = reach([from.x, to.x], held, radius);
+        }
         commands.entity(blocks[start.block]).with_children(|parent| {
             parent.spawn((
                 Mesh3d(look.rod.clone()),
@@ -548,6 +561,13 @@ mod tests {
         let turn = stage_rotation();
         assert!((turn * Vec3::Z - Vec3::Y).length() < 1e-6);
         assert!((turn * Vec3::X - Vec3::X).length() < 1e-6);
+    }
+
+    #[test]
+    fn bones_reach_the_muscles_they_hold() {
+        assert_eq!(reach([0.0, 0.2], [0.05, 0.15].into_iter(), 0.01), (0.0, 0.2));
+        let (from, to) = reach([0.03, 0.2], [0.01, 0.22].into_iter(), 0.01);
+        assert!((from - 0.017).abs() < 1e-6 && (to - 0.213).abs() < 1e-6);
     }
 
     #[test]
