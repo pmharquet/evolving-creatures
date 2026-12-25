@@ -8,32 +8,26 @@ import torch
 import warp as wp
 
 from . import water
-from .body import (
-    CONTACT_ROWS,
-    FLAT,
-    PHYSICS_STEP,
-    build_model,
-    corridor,
-    eye_rays,
-    locate,
-    rest_frames,
-    start_height,
-)
+from .anatomy import corners, eye_rays, surface
+from .body import CONTACT_ROWS, FLAT, PHYSICS_STEP, build_model, corridor, start_height
 from .brain import Wiring
-from .contacts import ReliefContacts
+from .contacts import CONTACTS, ReliefContacts
 from .course import BEHIND, BLOCK, CELL, CORRIDOR
 from .eyes import RANGE, RAYS
-from .genome import Ear, Eye, Genome, Memory, Skin
+from .genome import Balance, Eye, Genome, Touch
 from .sim import DECISION_TIME, BatchSim, rotate
-from .symmetry import Symmetry
 from .terrain import Terrain
 
 EPISODE_DECISIONS = 3000  # 60 s
-EFFORT = 0.02  # W per newton of activated muscle
+EFFORT = 0.005  # W per newton of activated muscle
 ENERGY_PENALTY = 0.0001  # reward lost per watt, against 1 per m/s
+PATIENCE = 150  # decisions; how long training lets a creature go nowhere
+NUDGE = 0.15  # m; what it must cover in that time to go on
 MAX_SPEED = 30.0  # m/s; faster than this, the physics has broken down
 TILT = 0.1  # rad; spread of the birth poses
 RESTING_ACTION = -1.0  # shifts the network's zero towards relaxed muscles
+BALANCE = ("up", "ahead", "turn", "push")
+RHYTHMS = (1.0, 2.0, 3.0)  # Hz; every brain beats time, as spinal cords do
 BIRTH = 1.0  # m; where creatures are born on a block's landing
 SCOUT = (-0.5, 0.0, 0.25, 0.5, 1.0, 1.5, 2.0, 3.0)  # m ahead; ground heights the critic sees
 
@@ -49,13 +43,19 @@ class World:
         step: float = PHYSICS_STEP,
         terrain: Terrain | None = None,
         start_blocks: int = 1,
+        patient: bool = True,
     ):
+        """Without patience, creatures that no longer advance are born again.
+
+        One that fell on its back would otherwise lie there for the rest of its minute, and
+        most of what training sees would be bodies lying down.
+        """
         self.genome, self.terrain, self.start_blocks = genome, terrain, start_blocks
-        self.worlds = worlds
+        self.worlds, self.patient = worlds, patient
         self.random = torch.Generator("cuda").manual_seed(seed)
         self.model = build_model(genome, corridor(CORRIDOR) if terrain else FLAT, step)
         self._place_senses()
-        contacts = 8 + 4 * len(genome.segments) * (2 if terrain else 1)
+        contacts = 8 + len(genome.blocks) * (CONTACTS if terrain else 4)
         self.lane = torch.arange(worlds, dtype=torch.int32, device="cuda")
         self.origin = torch.zeros(worlds, 3, device="cuda")
         own, before_step, add_contacts = (), None, None
@@ -76,12 +76,14 @@ class World:
         self.actions = self.model.nu
         self.capacity, self.fixed_power = genome.energy, genome.power
         self.force = torch.tensor([m.force for m in genome.muscles], device="cuda")
-        self.height, self.heading = start_height(self.model), math.radians(genome.heading)
+        self.height, self.heading = start_height(genome), math.radians(genome.heading)
         self.center, self.reach = _extent(self.model, genome)
 
         self.energy = torch.full((worlds,), self.capacity, device="cuda")
         self.age = torch.zeros(worlds, dtype=torch.int64, device="cuda")
         self.distance = torch.zeros(worlds, device="cuda")
+        self._milestone = torch.zeros(worlds, device="cuda")
+        self._waited = torch.zeros(worlds, dtype=torch.int64, device="cuda")
         self.saturated = torch.zeros((), dtype=torch.int64, device="cuda")
         self.unstable = torch.zeros((), dtype=torch.int64, device="cuda")
         self.speed = torch.zeros(worlds, device="cuda")
@@ -93,6 +95,9 @@ class World:
             self.births = torch.zeros(terrain.lanes, start_blocks, 3, device="cuda")
             self.births[:, :, 0] = torch.tensor(starts)
             self.births[:, :, 2] = torch.stack(heights, dim=1)
+            self._scout = torch.tensor(SCOUT, device="cuda")
+            self._born = torch.tensor([0.0, 0.0, self.height], device="cuda")
+        self._beat = 2 * math.pi * DECISION_TIME * torch.tensor(RHYTHMS, device="cuda")
         self._start = torch.zeros(worlds, device="cuda")
         self._fresh = torch.ones(worlds, dtype=torch.bool, device="cuda")
         self._birth(self._fresh)
@@ -101,6 +106,7 @@ class World:
         """Give worlds different ages and energies, so that they do not all end together."""
         self.age.random_(0, EPISODE_DECISIONS, generator=self.random)
         self.energy.uniform_(0.1, 1.0, generator=self.random).mul_(self.capacity)
+        self._waited.random_(0, PATIENCE, generator=self.random)
 
     # Birth
 
@@ -147,45 +153,42 @@ class World:
     # Senses
 
     def _place_senses(self) -> None:
-        """Where each sense organ sits, and the names of what it reports."""
+        """Where each sense sits, and the names of what it reports."""
         model, genome = self.model, self.genome
-        by_id = {s.id: s for s in genome.segments}
+        by_id = {b.id: b for b in genome.blocks}
         self.sense_names: list[str] = []
-        eyes = genome.having(Eye)
-        if eyes:
-            origins, rays, bodies = [], [], []
-            for eye in eyes:
-                origins.append(locate(by_id[eye.on.segment], eye.on))
-                rays.append(eye_rays(eye))
-                bodies.append(model.body(eye.on.segment).id)
-                self.sense_names += [f"{eye.id}.distance.{k}" for k in range(RAYS)]
-                self.sense_names += [f"{eye.id}.water.{k}" for k in range(RAYS)]
+        self._eyes, balances = genome.having(Eye), genome.having(Balance)
+        if self._eyes:
+            origins = [surface(by_id[eye.block], eye.at) for eye in self._eyes]
+            rays = [eye_rays(eye) for eye in self._eyes]
             self._eye_origins = torch.tensor(np.array(origins), dtype=torch.float32).cuda()
             self._eye_rays = torch.tensor(np.stack(rays), dtype=torch.float32).cuda()
-            self._eye_bodies = bodies
-        self._ears = [
-            (
-                model.site(ear.id).id,
-                *(model.sensor(f"{ear.id}:{kind}").adr[0] for kind in ("turn", "push")),
-            )
-            for ear in genome.having(Ear)
+            bodies = [model.body(eye.block).id for eye in self._eyes]
+            self._eye_bodies = torch.tensor(bodies, device="cuda")
+            for eye in self._eyes:
+                self.sense_names += [f"{eye.id}.distance.{k}" for k in range(RAYS)]
+                self.sense_names += [f"{eye.id}.water.{k}" for k in range(RAYS)]
+        self._balances = [
+            (model.site(b.id).id, *(model.sensor(f"{b.id}:{k}").adr[0] for k in ("turn", "push")))
+            for b in balances
         ]
-        for ear in genome.having(Ear):
-            self.sense_names += [f"{ear.id}.{k}.{a}" for k in ("up", "turn", "push") for a in "xyz"]
-        self._skins = [model.sensor(skin.id).adr[0] for skin in genome.having(Skin)]
-        self.sense_names += [f"{skin.id}.touch" for skin in genome.having(Skin)]
+        for b in balances:
+            self.sense_names += [f"{b.id}.{k}.{a}" for k in BALANCE for a in "xyz"]
+        self._touches = [model.sensor(touch.id).adr[0] for touch in genome.having(Touch)]
+        self.sense_names += [f"{touch.id}.newtons" for touch in genome.having(Touch)]
 
-    def _organ_senses(self) -> list[torch.Tensor]:
+    def _outer_senses(self) -> list[torch.Tensor]:
         s, found = self.sim, []
-        if self.genome.having(Eye):
+        if self._eyes:
             distance, wet = self.look()
             # Closeness rather than distance: nothing in sight reads as zero.
             closeness = 1 - distance / RANGE
             found.append(torch.cat([closeness, wet.float()], dim=2).flatten(1))
-        for site, turn, push in self._ears:
-            up = rotate(_inverse(s.site_quaternion[:, site]), _UP.expand(self.worlds, 3))
-            found += [up, s.sensors[:, turn : turn + 3], s.sensors[:, push : push + 3] / 9.81]
-        for touch in self._skins:
+        for site, turn, push in self._balances:
+            back = _inverse(s.site_quaternion[:, site])
+            found += [rotate(back, way.expand(self.worlds, 3)) for way in (_UP, _AHEAD)]
+            found += [s.sensors[:, turn : turn + 3], s.sensors[:, push : push + 3] / 9.81]
+        for touch in self._touches:
             found.append(torch.log1p(s.sensors[:, touch : touch + 1]))
         # Newborns feel nothing yet: the simulator still holds the end of the previous life.
         return [torch.where(self._fresh[:, None], 0.0, sense) for sense in found]
@@ -210,10 +213,9 @@ class World:
 
     def _course_ahead(self) -> torch.Tensor:
         """What the critic knows of the course: ground ahead, water, grip, place across."""
-        born = torch.tensor([0.0, 0.0, self.height], device="cuda")
-        place = torch.where(self._fresh[:, None], born, self.sim.center_of_mass) + self.origin
+        place = torch.where(self._fresh[:, None], self._born, self.sim.center_of_mass) + self.origin
         t = self.terrain
-        x, lane = place[:, :1] + torch.tensor(SCOUT, device="cuda"), self.lane[:, None]
+        x, lane = place[:, :1] + self._scout, self.lane[:, None]
         ground = t.ground(lane, x, place[:, 1:2]) - place[:, 2:]
         depth = (t.level(lane, x[:, 1:2]) - place[:, 2:]).clamp(-1, 1)
         return torch.cat([ground, depth, t.grip(lane, x[:, 1:2]), place[:, 1:2]], dim=1)
@@ -221,8 +223,10 @@ class World:
     def sense(self) -> torch.Tensor:
         """What the creature senses."""
         s, share = self.sim, self.energy[:, None] / self.capacity
-        inner = [s.qpos[:, 7:], s.qvel[:, 6:], s.act, s.muscle_length, share]
-        return torch.cat([*inner, *self._organ_senses()], dim=1)
+        phase = self.age[:, None] * self._beat
+        rhythm = [torch.sin(phase), torch.cos(phase)]
+        inner = [s.qpos[:, 7:], s.qvel[:, 6:], s.act, s.muscle_length, share, *rhythm]
+        return torch.cat([*inner, *self._outer_senses()], dim=1)
 
     def observe(self) -> tuple[torch.Tensor, torch.Tensor]:
         """What the creature senses, and the fuller state only the critic sees."""
@@ -239,44 +243,12 @@ class World:
         muscles = [m.id for m in self.genome.muscles]
         senses = [f"{j}.angle" for j in joints] + [f"{j}.speed" for j in joints]
         senses += [f"{m}.activation" for m in muscles] + [f"{m}.length" for m in muscles]
-        senses += ["energy", *self.sense_names]
+        senses += ["energy", *(f"rhythm.{i}" for i in range(2 * len(RHYTHMS)))]
+        senses += self.sense_names
         states = [*senses, *(f"root.{i}" for i in range(11)), "age"]
         if self.terrain:
             states += [f"course.{i}" for i in range(len(SCOUT) + 3)]
-        brains = [b.id for b in self.genome.brains]
-        memory = next((m.id for m in self.genome.having(Memory)), None)
-        return Wiring(
-            tuple(senses),
-            tuple(states),
-            tuple(muscles),
-            tuple(brains),
-            memory,
-            self._mirror(senses),
-        )
-
-    def _mirror(self, senses: list[str]) -> tuple[tuple[int, ...], ...] | None:
-        twins = Symmetry.of(self.genome)
-        if twins is None:
-            return None
-        parents = {s.id: s.parent for s in self.genome.segments}
-        others = dict(twins.organs)
-        for segment, twin in twins.segments.items():
-            # The hinge between two twins is in the middle: it is its own mirror image.
-            between = twin == parents[segment] or segment == parents[twin]
-            others[segment] = segment if between else twin
-        muscles = [m.id for m in self.genome.muscles]
-
-        def other(sense: str) -> str:
-            part, _, kind = sense.partition(".")
-            return f"{others[part]}.{kind}" if part in others else sense
-
-        # Left and right swap in what ears feel; rotations also change sense.
-        flipped = (".up.y", ".push.y", ".turn.x", ".turn.z")
-        return (
-            tuple(senses.index(other(s)) for s in senses),
-            tuple(-1 if s.endswith(flipped) else 1 for s in senses),
-            tuple(muscles.index(others[m]) for m in muscles),
-        )
+        return Wiring(tuple(senses), tuple(states), tuple(muscles))
 
     # Life
 
@@ -309,21 +281,37 @@ class World:
 
         reward = torch.where(broken, 0.0, self.speed - ENERGY_PENALTY * self.power)
         done = broken | (self.energy <= 0) | (self.age >= EPISODE_DECISIONS)
+        if not self.patient:
+            done |= self._stuck()
         return reward, done
+
+    def _stuck(self) -> torch.Tensor:
+        self._waited += 1
+        due = self._waited >= PATIENCE
+        stuck = due & (self.distance - self._milestone < NUDGE)
+        self._milestone = torch.where(due, self.distance, self._milestone)
+        self._waited.masked_fill_(due, 0)
+        return stuck
 
     def restart(self, done: torch.Tensor) -> None:
         self._birth(done)
         self.energy.masked_fill_(done, self.capacity)
         self.age.masked_fill_(done, 0)
         self.distance.masked_fill_(done, 0.0)
+        self._milestone.masked_fill_(done, 0.0)
+        self._waited.masked_fill_(done, 0)
         self._fresh = done.clone()
 
 
-_UP = torch.tensor([0.0, 0.0, 1.0], device="cuda" if torch.cuda.is_available() else "cpu")
+# Built once: every copy from the processor to the GPU waits for the GPU to finish its work.
+_DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
+_UP = torch.tensor([0.0, 0.0, 1.0], device=_DEVICE)
+_AHEAD = torch.tensor([1.0, 0.0, 0.0], device=_DEVICE)
+_CONJUGATE = torch.tensor([1.0, -1.0, -1.0, -1.0], device=_DEVICE)
 
 
 def _inverse(quaternion: torch.Tensor) -> torch.Tensor:
-    return quaternion * torch.tensor([1.0, -1.0, -1.0, -1.0], device=quaternion.device)
+    return quaternion * _CONJUGATE
 
 
 def _extent(model: mujoco.MjModel, genome: Genome) -> tuple[tuple[float, float], float]:
@@ -334,10 +322,4 @@ def _extent(model: mujoco.MjModel, genome: Genome) -> tuple[tuple[float, float],
     mujoco.mj_kinematics(model, data)
     mujoco.mj_comPos(model, data)
     x, y, _ = data.subtree_com[1]
-    ends = [
-        point
-        for s in genome.segments
-        for origin, frame in [rest_frames(genome)[s.id]]
-        for point in (origin, origin + s.length * frame[:, 0])
-    ]
-    return (x, y), max(abs(p[0] - x) for p in ends) + max(s.radius for s in genome.segments)
+    return (x, y), float(np.abs(corners(genome)[:, 0] - x).max())

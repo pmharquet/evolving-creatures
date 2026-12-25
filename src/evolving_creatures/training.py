@@ -5,7 +5,7 @@ from dataclasses import dataclass
 import torch
 
 from .body import PHYSICS_STEP
-from .brain import Brain, blank, inherit, keep_mirror
+from .brain import Brain, blank, inherit
 from .course import Course, make_course
 from .env import EPISODE_DECISIONS, World
 from .genome import Genome
@@ -14,13 +14,14 @@ from .recording import Recorder
 from .sim import DECISION_TIME
 from .terrain import Terrain
 
-WORLDS = 2048
+WORLDS = 4096
 EVALUATION_WORLDS = 64
 EVALUATION_SEED = 1_000_000  # far from training seeds: courses are never shared
 COURSES = 64  # different courses in one training or evaluation
 START_BLOCKS = 2  # training lives start on any of the first blocks, to meet harder ground
 REFLEX_WARMUP = 50  # decisions of pure noise, to learn what senses usually say
-REFLEX_DECISIONS = 300
+REFLEX_START = 100  # decisions; what a reflex does first, like falling forward, does not count
+REFLEX_DECISIONS = 400
 REFLEX_FINALISTS = 32
 REFLEX_STRENGTH = 3.0
 WINDOW = 250  # decisions; steady progress is judged over 5 s
@@ -40,7 +41,6 @@ class Trainer:
         self.rewards = torch.zeros(t, worlds, device="cuda")
         self.dones = torch.zeros(t, worlds, device="cuda")
         self.drift = torch.zeros(worlds, env.actions, device="cuda")
-        self.remembered = self.first_memory = self.model.recall(worlds)
 
     @property
     def decisions(self) -> int:
@@ -53,11 +53,10 @@ class Trainer:
 
     @torch.no_grad()
     def collect(self) -> None:
-        std = self.model.spread.exp()
-        self.first_memory = self.remembered
+        std = self.model.log_std.exp()
         for t in range(self.config.horizon):
             self.obs[t], self.states[t] = self.env.observe()
-            mean, self.remembered = self.model.act(self.obs[t], self.remembered)
+            mean = self.model.act(self.obs[t])
             self.actions[t] = mean + std * torch.randn_like(mean)
             # Muscles average out noise that changes every 20 ms. The remembered part of the
             # noise is added outside the policy, like a push from the world, so PPO's
@@ -68,16 +67,12 @@ class Trainer:
             self.dones[t] = done
             self.env.restart(done)
             self.drift.masked_fill_(done[:, None], 0.0)
-            if self.remembered is not None:
-                self.remembered = self.remembered.masked_fill(done[:, None], 0.0)
         _, self.states[-1] = self.env.observe()
 
     def learn(self) -> None:
         self.model.obs_norm.update(self.obs)
         self.model.state_norm.update(self.states)
-        self.ppo.update(
-            self.obs, self.states, self.actions, self.rewards, self.dones, self.first_memory
-        )
+        self.ppo.update(self.obs, self.states, self.actions, self.rewards, self.dones)
 
 
 @torch.no_grad()
@@ -96,41 +91,28 @@ def find_reflex(env, model: ActorCritic) -> int:
     weights = torch.randn(env.worlds, last.out_features, last.in_features + 1, device="cuda")
     weights *= REFLEX_STRENGTH
     seen = _senses(env, REFLEX_WARMUP, lambda obs: REFLEX_STRENGTH * noise(env))
-    inputs = model.obs_norm(seen)
-    if model.memory is not None:
-        inputs = torch.cat([inputs, model.memory(inputs)[0]], dim=-1)
-    thoughts = model.actor[:-1](inputs).square().mean((0, 1)).sqrt()
+    thoughts = model.actor[:-1](model.obs_norm(seen)).square().mean((0, 1)).sqrt()
     weights[..., :-1] /= thoughts * last.in_features**0.5
     # Starts given to each reflex, and how many go on to the next round.
     contest = [(1, REFLEX_FINALISTS), (env.worlds // REFLEX_FINALISTS, 1)]
     for starts, winners in contest:
         env.restart(everyone)
-        policy = _policy(model, env.worlds, weights.repeat_interleave(starts, 0))
-        for _ in range(REFLEX_DECISIONS):
-            env.step(policy(env.sense()))
-        reached = env.distance.nan_to_num(-1.0).view(-1, starts).median(dim=1).values
+        reflexes = weights.repeat_interleave(starts, 0)
+        for t in range(REFLEX_DECISIONS):
+            if t == REFLEX_START:
+                start = env.distance.clone()
+            env.step(model.act(env.sense(), reflexes))
+        reached = (env.distance - start).nan_to_num(-1.0).view(-1, starts).median(dim=1).values
         weights = weights[reached.topk(winners).indices]
     last.weight.copy_(weights[0, :, :-1])
     last.bias.copy_(weights[0, :, -1])
     env.restart(everyone)
-    model.renormalize(_senses(env, REFLEX_DECISIONS, _policy(model, env.worlds)))
+    model.renormalize(_senses(env, REFLEX_DECISIONS, model.act))
     return env.worlds * (2 * REFLEX_WARMUP + 3 * REFLEX_DECISIONS)
 
 
 def noise(env) -> torch.Tensor:
     return torch.randn(env.worlds, env.actions, device="cuda")
-
-
-def _policy(model: ActorCritic, worlds: int, reflexes: torch.Tensor | None = None):
-    """Turns senses into actions, decision after decision."""
-    remembered = model.recall(worlds)
-
-    def decide(obs: torch.Tensor) -> torch.Tensor:
-        nonlocal remembered
-        action, remembered = model.act(obs, remembered, reflexes)
-        return action
-
-    return decide
 
 
 def _senses(env, decisions: int, policy) -> torch.Tensor:
@@ -205,9 +187,8 @@ def evaluate(
     spent = torch.zeros(env.worlds, device="cuda")
     broken = torch.zeros(env.worlds, dtype=torch.bool, device="cuda")
     recorder = Recorder(env, decisions) if record else None
-    decide = _policy(model, env.worlds)
     for t in range(decisions):
-        _, done = env.step(decide(env.sense()))
+        _, done = env.step(model.act(env.sense()))
         if recorder:
             recorder.capture(t)
         distance = torch.where(alive, env.distance, distance)
@@ -235,13 +216,12 @@ def live(
     """Train for one life, from the parent's brain or from a blank one."""
     torch.manual_seed(seed)
     ground = Terrain(courses(seed, kinds)) if kinds else None
-    env = World(genome, WORLDS, seed, terrain=ground, start_blocks=START_BLOCKS)
+    env = World(genome, WORLDS, seed, terrain=ground, start_blocks=START_BLOCKS, patient=False)
     config = config or PPOConfig()
-    wiring = keep_mirror(env.wiring, parent.wiring) if parent else env.wiring
     if parent:
-        model = inherit(parent, wiring)
+        model = inherit(parent, env.wiring)
     else:
-        model = blank(wiring, config.initial_std).cuda()
+        model = blank(env.wiring, config.initial_std).cuda()
         decisions -= find_reflex(env, model)
     env.scatter()
     trainer = Trainer(env, model, config)
@@ -249,4 +229,4 @@ def live(
         trainer.iterate()
         if report:
             report(i, trainer)
-    return Brain.of(trainer.model, wiring)
+    return Brain.of(trainer.model, env.wiring)

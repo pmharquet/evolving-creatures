@@ -167,7 +167,7 @@ def measure(segments: int, relief: bool, worlds: int, seconds: float, agitated: 
     start = clock()
     env = Env(segments, relief, worlds, agitated)
     obs, state = env.observe()
-    brain = ActorCritic(obs.shape[1], state.shape[1], env.actions, BODIES[segments].brains)
+    brain = ActorCritic(obs.shape[1], state.shape[1], env.actions)
     trainer = Trainer(env, brain, PHASE_0)
     trainer.iterate()
     setup = clock() - start
@@ -192,10 +192,10 @@ def measure(segments: int, relief: bool, worlds: int, seconds: float, agitated: 
     judge = Env(segments, relief, EVALUATION_WORLDS)
     with torch.no_grad():
         for _ in range(20):
-            judge.restart(judge.step(trainer.model.act(judge.observe()[0])[0])[1])
+            judge.restart(judge.step(trainer.model.act(judge.observe()[0]))[1])
         start = clock()
         for _ in range(200):
-            judge.restart(judge.step(trainer.model.act(judge.observe()[0])[0])[1])
+            judge.restart(judge.step(trainer.model.act(judge.observe()[0]))[1])
         evaluation = (clock() - start) / 200 * EPISODE_DECISIONS
 
     rate = decisions / (rollout + update)
