@@ -336,7 +336,7 @@ pub fn list_generations(
             for champion in &species[listed] {
                 let here = champion.blocks == shown.blocks;
                 let ink = if here { ACCENT } else { FAINT };
-                let name = format!("#{:<3}{} blocks", champion.species, champion.blocks.len());
+                let name = format!("#{:<4}{} blocks", champion.species, champion.blocks.len());
                 list.spawn((
                     Control::Species(champion.generation, champion.species),
                     RelativeCursorPosition::default(),
