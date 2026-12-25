@@ -3,7 +3,7 @@
 uv run python bench/doubling.py runs/flat
 
 Selection keeps lucky scores, so the brains of generation 0 and of the living population are
-scored again on new starts. The best of each island also runs with physics five times finer.
+scored again on new starts. The best three also run with physics five times finer.
 """
 
 import argparse
@@ -25,14 +25,16 @@ from evolving_creatures.training import EVALUATION_SEED, evaluate
 NEW_STARTS = EVALUATION_SEED + 9999  # no generation ever gets there
 
 
-def again(genome: Genome, brain: Path) -> float:
+def again(genome: Genome, brain: Path, kinds: tuple[str, ...]) -> float:
     wp.config.log_level = wp.LOG_WARNING
-    return round(evaluate(genome, Brain.load(brain), NEW_STARTS).distance, 2)
+    return round(evaluate(genome, Brain.load(brain), NEW_STARTS, kinds=kinds).distance, 2)
 
 
-def short(genome: Genome, brain: Path, step: float) -> float:
+def short(genome: Genome, brain: Path, kinds: tuple[str, ...], step: float) -> float:
     wp.config.log_level = wp.LOG_WARNING
-    score = evaluate(genome, Brain.load(brain), NEW_STARTS, decisions=FINE_DECISIONS, step=step)
+    score = evaluate(
+        genome, Brain.load(brain), NEW_STARTS, decisions=FINE_DECISIONS, step=step, kinds=kinds
+    )
     return round(score.distance, 2)
 
 
@@ -44,18 +46,20 @@ def main() -> None:
 
     with Archive(args.folder) as archive:
         groups = {"start": archive.creatures("generation = 0"), "now": archive.population()}
+        kinds = tuple(archive.get("settings")["ground"])
         brains = {c.id: archive.brain_path(c.id) for group in groups.values() for c in group}
-    best = {}
-    for creature in sorted(groups["now"], key=lambda c: c.score):
-        best[creature.island] = creature
+    best = sorted(groups["now"], key=lambda c: -c.score)[:3]
     with ProcessPoolExecutor(args.together, get_context("spawn")) as pool:
         waiting = {
-            name: [pool.submit(again, c.genome, brains[c.id]) for c in group]
+            name: [pool.submit(again, c.genome, brains[c.id], kinds) for c in group]
             for name, group in groups.items()
         }
         steps = {
-            c.id: [pool.submit(short, c.genome, brains[c.id], s) for s in (PHYSICS_STEP, FINE_STEP)]
-            for _, c in sorted(best.items())
+            c.id: [
+                pool.submit(short, c.genome, brains[c.id], kinds, step)
+                for step in (PHYSICS_STEP, FINE_STEP)
+            ]
+            for c in best
         }
         scores = {name: [run.result() for run in runs] for name, runs in waiting.items()}
         finer = {name: [run.result() for run in runs] for name, runs in steps.items()}
