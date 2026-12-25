@@ -224,3 +224,20 @@ uv run python bench/inheritance.py runs/plain --children 32
 A run can be interrupted; the same command resumes it. Brains, and replays of each generation's
 best, are in the run's folder. These commands now give small new blocks; the first run used full-size
 ones, as `Mutator.add_large_block` still does for founders.
+
+## Sources
+
+What this phase takes from published work:
+
+- Evolution of bodies, with learning during life, selection by tournaments of four, and the oldest
+  that retires: Gupta, Savarese, Ganguli and Fei-Fei, *Embodied intelligence via learning and
+  evolution*, 2021, [arXiv:2102.02202](https://arxiv.org/abs/2102.02202). Retiring by age comes from
+  Real, Aggarwal, Huang and Le, *Regularized evolution for image classifier architecture search*,
+  2018, [arXiv:1802.01548](https://arxiv.org/abs/1802.01548).
+- Giving new bodies time before they are judged: Cheney, Bongard, SunSpiral and Lipson, *Scalable
+  co-optimization of morphology and control in embodied machines*, 2017,
+  [arXiv:1706.06133](https://arxiv.org/abs/1706.06133). They protect each changed body; here a whole
+  wave shares a shelter. Groups of like age that only compete with each other come from Hornby,
+  *ALPS*, 2006, [doi:10.1145/1143997.1144142](https://doi.org/10.1145/1143997.1144142).
+- The learning algorithm, PPO: Schulman, Wolski, Dhariwal, Radford and Klimov, *Proximal policy
+  optimization algorithms*, 2017, [arXiv:1707.06347](https://arxiv.org/abs/1707.06347).
