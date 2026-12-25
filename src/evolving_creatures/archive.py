@@ -19,14 +19,13 @@ CREATE TABLE IF NOT EXISTS creatures (
     id TEXT NOT NULL UNIQUE,
     parent TEXT,
     generation INTEGER NOT NULL,
-    island TEXT NOT NULL,           -- where it was born and lives
     alive INTEGER NOT NULL,         -- still in the population; never, if it was rejected
     score REAL,                     -- median distance, in meters
     mutations TEXT NOT NULL,        -- JSON list
     genome TEXT NOT NULL,           -- JSON
     details TEXT NOT NULL           -- JSON: measurements, or why it was rejected
 );
-CREATE INDEX IF NOT EXISTS by_island ON creatures (island, alive);
+CREATE INDEX IF NOT EXISTS living ON creatures (alive);
 """
 
 
@@ -34,7 +33,6 @@ CREATE INDEX IF NOT EXISTS by_island ON creatures (island, alive);
 class Creature:
     number: int
     genome: Genome
-    island: str
     alive: bool
     score: float | None
     mutations: tuple[str, ...]
@@ -74,7 +72,7 @@ class Archive:
     def add(self, creature: Creature) -> None:
         c = creature
         row = (
-            c.number, c.id, c.genome.parent, c.genome.generation, c.island, c.alive, c.score,
+            c.number, c.id, c.genome.parent, c.genome.generation, c.alive, c.score,
             json.dumps(c.mutations), c.genome.to_json(), json.dumps(c.details),
         )  # fmt: skip
         with self.db:
@@ -89,20 +87,31 @@ class Archive:
     def creatures(self, where: str = "1", *values) -> list[Creature]:
         """Oldest first."""
         rows = self.db.execute(
-            "SELECT number, genome, island, alive, score, mutations, details "
+            "SELECT number, genome, alive, score, mutations, details "
             f"FROM creatures WHERE {where} ORDER BY number",
             values,
         )
         return [
             Creature(
-                number, Genome.from_json(genome), island, bool(alive), score,
+                number, Genome.from_json(genome), bool(alive), score,
                 tuple(json.loads(mutations)), json.loads(details),
             )
-            for number, genome, island, alive, score, mutations, details in rows
+            for number, genome, alive, score, mutations, details in rows
         ]  # fmt: skip
 
     def population(self) -> list[Creature]:
         return self.creatures("alive = 1")
+
+    def founder(self, creature: str) -> str:
+        """The first ancestor of a creature: those who share it are one family."""
+        lineage = """
+            WITH RECURSIVE line (id, parent) AS (
+                SELECT id, parent FROM creatures WHERE id = ?
+                UNION ALL
+                SELECT c.id, c.parent FROM creatures c JOIN line ON c.id = line.parent
+            )
+            SELECT id FROM line WHERE parent IS NULL"""
+        return self.db.execute(lineage, (creature,)).fetchone()[0]
 
     def count(self) -> int:
         return self.db.execute("SELECT COUNT(*) FROM creatures").fetchone()[0]

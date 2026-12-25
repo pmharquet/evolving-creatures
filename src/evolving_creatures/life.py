@@ -29,7 +29,7 @@ class Order:
     decisions: int
     seed: int
     course: int  # shared by a whole generation
-    to_beat: float = float("inf")  # best score of its island
+    to_beat: float = float("inf")  # best score of its living rivals
     kinds: tuple[str, ...] = ()  # blocks of the courses; none for endless flat ground
     afresh: int = 0  # decisions of a second life, from scratch; the better one is kept
 

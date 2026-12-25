@@ -4,7 +4,7 @@ from types import SimpleNamespace
 import pytest
 import torch
 
-from creatures import ANCESTOR
+from creatures import SIMPLE
 from evolving_creatures import life
 from evolving_creatures.training import Score
 
@@ -28,6 +28,6 @@ def test_the_better_of_two_lives_is_kept(tmp_path, monkeypatch, inherited, blank
     monkeypatch.setattr(life, "live", live)
     monkeypatch.setattr(life, "evaluate", evaluate)
     monkeypatch.setattr(life.Brain, "load", lambda path: "the parent's brain")
-    outcome = life.rear(life.Order(ANCESTOR, tmp_path / "b", Path("p"), 20, 0, 0, afresh=50))
+    outcome = life.rear(life.Order(SIMPLE, tmp_path / "b", Path("p"), 20, 0, 0, afresh=50))
     assert outcome.score == max(inherited, blank) and saved == [kept]
     assert outcome.details["lives"] == [inherited, blank]
