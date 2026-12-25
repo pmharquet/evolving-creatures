@@ -1,6 +1,6 @@
 """Train blank brains for one creature and score them.
 
-uv run python -m evolving_creatures.train creatures/ancestor.json --seeds 0 1 2
+uv run python -m evolving_creatures.train creatures/quadruped.json --seeds 0 1 2
 """
 
 import argparse
