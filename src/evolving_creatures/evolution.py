@@ -12,6 +12,7 @@ import time
 from collections import Counter
 from collections.abc import Iterable
 from concurrent.futures import ProcessPoolExecutor
+from contextlib import suppress
 from dataclasses import asdict, dataclass, replace
 from itertools import batched
 from multiprocessing import get_context
@@ -50,8 +51,11 @@ class Evolution:
         archive.put("settings", chosen)
         self.archive, self.settings = archive, settings
         self.pool: ProcessPoolExecutor | None = None
+        self.births: list[tuple[float, int]] = []  # when, and how many so far
 
     def run(self, generations: int, report=print) -> None:
+        self.generations = generations
+        self.tell_progress()
         history = self.archive.get("history", [])
         for generation in range(len(history), generations + 1):
             start = time.perf_counter()
@@ -75,6 +79,22 @@ class Evolution:
             for number, (order, mutations), outcome in zip(batch, conceived, outcomes, strict=True):
                 self.welcome(number, order, mutations, outcome)
                 self.make_room()
+            self.tell_progress()
+
+    def tell_progress(self) -> None:
+        """Leave a note for the viewer: how far the run has got, and how long is left."""
+        size, now, born = self.settings.population, time.perf_counter(), self.archive.count()
+        self.births = [b for b in self.births if b[1] >= born - size] + [(now, born)]
+        (start, before), left = self.births[0], (self.generations + 1) * size - born
+        pace = (now - start) / (born - before) if born > before else None  # since a restart
+        progress = {
+            "born": born,
+            "population": size,
+            "generations": self.generations,
+            "seconds_left": None if pace is None else round(pace * max(0, left)),
+        }
+        with suppress(OSError):  # a note is not worth stopping a run
+            (self.archive.folder / "progress.json").write_text(json.dumps(progress))
 
     def rear_all(self, orders: list[Order]) -> Iterable[Outcome]:
         """Rear creatures side by side: one alone leaves the GPU idle most of the time."""
