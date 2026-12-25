@@ -40,15 +40,27 @@ Training writes the median run of the 64, the one whose distance is the score, t
 Open the viewer without a file and it follows the newest run by itself, whether evolution is still
 running or not. It looks at the run's folder every second:
 
-- The panel on the right lists the best creature of each generation. The newest one is on stage.
-- A creature is filmed as soon as it does better than all others of its generation, so there is
-  no need to wait for the end of a generation. It takes the stage at once.
-- Clicking a generation, or `PgUp` and `PgDn`, stays on it. `L` or the **Live** button goes back to
-  the newest. Pausing keeps the creature on stage too.
+- The panel on the right tells how far the run has got: the generation, how many creatures are
+  born in it, and how long is left. After 10 minutes without a birth, it says that the run has
+  stopped.
+- Below, it lists the best creature of each generation. The newest one is on stage, and under its
+  line come the species of that generation, each with its best creature.
+- A creature is filmed as soon as it does better than all others of its species in its generation,
+  so there is no need to wait for the end of a generation. The best of all takes the stage at once.
+- Clicking a line stays on it, and so do `PgUp` and `PgDn` for generations and `S` for species.
+  Changing generation keeps the species where it exists. `L` or the **Live** button goes back to the
+  newest. Pausing keeps the creature on stage too.
 - When another run starts, the viewer moves to it.
 
-Nothing tells the viewer what to show: it reads the headers of the replays, which hold the
-generation and the score.
+Creatures that inherited the same blocks are of one **species**. Gaining or losing a block starts
+another; a change of size, of joint or of muscles does not. Species are numbered in the order they
+appeared, and keep their number for the whole run. This is only for the eye: evolution does not look
+at species. In the two runs measured, there were 12 to 24 of them per generation after the founders.
+Two other definitions were tried: by first ancestor, all creatures soon were of one species or two;
+with muscles as well, almost every other creature had its own.
+
+Nothing tells the viewer what to show: it reads the headers of the replays, which hold the genome
+and the score, and `progress.json`, which evolution writes in the run's folder after each birth.
 
 ## What it shows
 
