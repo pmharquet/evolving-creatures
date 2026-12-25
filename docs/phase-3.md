@@ -46,7 +46,8 @@ as mirrored limbs, repeated parts and separate islands decided what could appear
 - Three **senses**: eye, balance, touch. See [phase 4](phase-4.md#senses).
 
 Mutations change, add or remove one of these, and nothing else. They know nothing of legs, heads,
-left or right.
+left or right. Since the [second evolution](#a-second-evolution-new-blocks-start-small), a new block
+starts at 40% of the dimensions founders get, and sizes vary more from parent to child.
 
 ## How a generation works
 
@@ -139,13 +140,63 @@ A new block arrives at full size with two strong muscles, and breaks the gait it
 child then competes with cousins that walk well, and leaves no descendants. Evolution can tune a
 body, but hardly ever change its plan: the champion has the 4 blocks of its founder.
 
+## A second evolution: new blocks start small
+
+Same 64 founders, same course, two changes: a new block starts at 40% of its dimensions, with
+muscles weakened to match, and the size of a block varies by about a quarter from parent to child.
+
+| Generation | Median, first run | Median, small blocks | Best, first run | Best, small blocks | Blocks, first run | Blocks, small blocks |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 0.24 m | 0.24 m | 3.46 m | 3.46 m | 4.0 | 4.0 |
+| 2 | 3.96 m | 4.98 m | 7.72 m | 8.13 m | 4.4 | 5.2 |
+| 4 | 6.75 m | 6.57 m | 9.19 m | 10.96 m | 4.1 | 4.3 |
+| 6 | 6.57 m | 10.54 m | 9.75 m | 12.53 m | 4.2 | 4.7 |
+| 8 | 8.92 m | **12.54 m** | 12.83 m | **14.85 m** | 4.4 | 5.6 |
+
+On courses that no generation had seen, the living population covers 12.36 m (8.86 m in the first
+run). The three best also ran for 20 s with physics five times finer, and went 6 to 13% further.
+
+![The founder, then the champions of generations 4, 6 and 8](buds.jpg)
+
+From left to right: the founder, then the champions of generations 4, 6 and 8, with 4, 4, 5 and 6
+blocks. The new ones are the small limb raised in front, and a tiny one on the upright block.
+
+**Gaining a block no longer ruins a child.** Compared with a parent that covers more than 3 m:
+
+| Rule | Children with one more block | Share of the parent's distance | Reach 90% of it | Beat it |
+| :--- | ---: | ---: | ---: | ---: |
+| Full size | 82 | 18% | 4% | 0% |
+| Small | 85 | 75% | 35% | 13% |
+
+In the first run, 43 of the 64 living creatures ended with the blocks of their founder, and nothing
+more. Here, 57 have gained one to four.
+
+**But these blocks do not help yet.** In the replays of three of the best creatures, no new block
+ever touches the ground. The best creatures of twelve species lost their new blocks, kept their
+brain, and learned for as long again as the same creatures left whole. On new courses:
+
+| | Median of the 12 | Range | Goes further |
+| :--- | ---: | ---: | ---: |
+| With their new blocks | 12.7 m | 11.8 to 14.8 m | 6 of 12 |
+| Without them | 13.4 m | 9.8 to 14.1 m | 6 of 12 |
+
+New blocks survive because they do no harm. In the line of the champion, the two births that
+brought one account for 0.9 m of the 11.4 m gained; most came from fine tuning. One run for each
+rule cannot tell whether small blocks caused the higher scores, or whether this run was luckier.
+
+**Still one family.** Everything alive descends from the same founder as in the first run, and
+shuffles forward the same way. The others hardly had a chance: 49 of the 64 founders never had a
+child. Luck has a large part in it: children of the founder c16 reached 7.5 m here,
+and only 0.7 m in the first run.
+
 ## Limits
 
-- One run, one seed, one scenery.
-- Evolution found one body, not several, for the reason above.
+- One run for each rule, one seed, one scenery.
+- Evolution found one body, not several. New blocks no longer prevent it, but one family still wins.
 - The winning family owes its place partly to luck: learning is noisy, and the best of four becomes
   the parent, so a body that learns badly the first time is soon gone.
-- 145 of the 512 children beat their parent, and 271 do less well than 0.9 times it.
+- In the first run, 145 of the 512 children beat their parent, and 271 do less well than 0.9 times
+  it.
 - Children with new or lost muscles are 39% of births, and cost two lives instead of one.
 
 ## Reproduce
@@ -157,4 +208,5 @@ uv run python bench/inheritance.py runs/plain --children 32
 ```
 
 A run can be interrupted; the same command resumes it. Brains, and replays of each generation's
-best, are in the run's folder.
+best, are in the run's folder. These commands now give small new blocks; the first run used full-size
+ones, as `Mutator.add_large_block` still does for founders.
