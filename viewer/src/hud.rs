@@ -1,9 +1,12 @@
-//! Panels over the 3D view: who the creature is, how it is doing, and the playback bar.
+//! Panels over the 3D view: who the creature is, how it is doing, how far its run has got, and the
+//! playback bar.
+
+use std::ops::Range;
 
 use bevy::{prelude::*, ui::RelativeCursorPosition};
 
 use crate::{
-    live::Watch,
+    live::{Champion, Watch},
     muscle,
     playback::Playback,
     replay::{Genome, Pose},
@@ -16,7 +19,9 @@ const PANEL: Color = Color::srgba(1.0, 1.0, 1.0, 0.86);
 const TRACK: Color = Color::srgb(0.84, 0.86, 0.89);
 const ACCENT: Color = Color::srgb(0.22, 0.42, 0.80);
 const CHOSEN: Color = Color::srgba(0.22, 0.42, 0.80, 0.16);
-const LISTED: usize = 14; // generations at once; more would run into the playback bar
+// At once in the list; more would run into the playback bar.
+const LISTED: usize = 9; // generations
+const ALIKE: usize = 8; // species of the generation on stage
 const HELP: &str = "Space play    Left/Right frame    Up/Down speed    Home restart    \
                     F follow    C center of mass    V sight    Drag orbit    Wheel zoom";
 
@@ -37,6 +42,8 @@ pub enum Live {
 pub enum Bar {
     Energy,
     Timeline,
+    /// Of the run being watched.
+    Progress(f32),
 }
 
 #[derive(Component)]
@@ -48,6 +55,8 @@ pub enum Control {
     Play,
     Timeline,
     Generation(u32),
+    /// The best of a species, in a generation.
+    Species(u32, usize),
     /// Follow the newest generation.
     Newest,
 }
@@ -228,7 +237,14 @@ pub fn spawn_bar(mut commands: Commands) {
     });
 }
 
-/// One line per generation, newest first, with its best creature. Drawn again at every change.
+/// The part of a list to show, so that the line at `place` stays in sight.
+fn window(length: usize, place: usize, room: usize) -> Range<usize> {
+    let last = length.min((place + room / 2).max(room));
+    last.saturating_sub(room)..last
+}
+
+/// How far the run has got, then one line per generation, newest first, with its best creature.
+/// Under the one on stage, the best of each species. Drawn again at every change.
 pub fn list_generations(
     mut commands: Commands,
     watch: Option<Res<Watch>>,
@@ -238,16 +254,12 @@ pub fn list_generations(
     for entity in &old {
         commands.entity(entity).despawn();
     }
-    let shown = watch.wanted().map(|c| c.generation);
-    // The one on stage stays in sight, however long the list.
-    let newest_first: Vec<_> = watch.champions.iter().rev().collect();
-    let place = newest_first.iter().position(|c| Some(c.generation) == shown).unwrap_or(0);
-    let last = newest_first.len().min((place + LISTED / 2).max(LISTED));
+    let Some(shown) = watch.wanted() else { return };
 
     let list = Node {
         right: px(16),
         top: px(16),
-        width: px(230),
+        width: px(270),
         padding: UiRect::all(px(12)),
         flex_direction: FlexDirection::Column,
         row_gap: px(2),
@@ -260,6 +272,11 @@ pub fn list_generations(
         padding,
         border_radius: BorderRadius::all(px(6)),
         ..default()
+    };
+    let column = |width| Node { width: px(width), ..default() };
+    let score = |champion: &Champion, size, ink| {
+        let score = text(format!("{:.2} m", champion.score), size, ink);
+        (score, TextLayout::justify(Justify::Right), column(68))
     };
     commands.spawn((Generations, panel(list))).with_children(|list| {
         list.spawn(line(UiRect::new(px(8), px(0), px(0), px(6)))).with_children(|r| {
@@ -275,23 +292,73 @@ pub fn list_generations(
                 b.spawn(text("Live", 13.0, if live { Color::WHITE } else { FAINT }));
             });
         });
-        for champion in &newest_first[last.saturating_sub(LISTED)..last] {
-            let chosen = Some(champion.generation) == shown;
+        if let Some(progress) = &watch.progress {
+            let node = Node {
+                flex_direction: FlexDirection::Column,
+                row_gap: px(5),
+                padding: UiRect::new(px(8), px(8), px(0), px(10)),
+                ..default()
+            };
+            list.spawn(node).with_children(|p| {
+                p.spawn(row()).with_children(|r| {
+                    r.spawn(text(&progress.generation, 13.0, INK));
+                    r.spawn(text(format!("{:.0} %", 100.0 * progress.share), 13.0, INK));
+                });
+                gauge(p, Bar::Progress(progress.share), 5.0);
+                p.spawn(row()).with_children(|r| {
+                    r.spawn(text(&progress.births, 12.0, FAINT));
+                    r.spawn(text(&progress.left, 12.0, FAINT));
+                });
+            });
+        }
+        let newest_first: Vec<_> = watch.generations.iter().rev().collect();
+        let place = newest_first.iter().position(|g| g[0].generation == shown.generation);
+        for species in &newest_first[window(newest_first.len(), place.unwrap_or(0), LISTED)] {
+            let best = &species[0];
+            let open = best.generation == shown.generation;
             list.spawn((
-                Control::Generation(champion.generation),
+                Control::Generation(best.generation),
                 RelativeCursorPosition::default(),
                 line(UiRect::axes(px(8), px(4))),
-                BackgroundColor(if chosen { CHOSEN } else { Color::NONE }),
+                BackgroundColor(if open { CHOSEN } else { Color::NONE }),
             ))
             .with_children(|r| {
-                let column = |width| Node { width: px(width), ..default() };
-                r.spawn((text(format!("Gen {}", champion.generation), 13.0, FAINT), column(58)));
-                r.spawn((text(champion.id.clone(), 13.0, INK), column(50)));
-                r.spawn(text(format!("{:.2} m", champion.score), 13.0, INK));
+                r.spawn((text(format!("Gen {}", best.generation), 13.0, FAINT), column(104)));
+                r.spawn((text(&best.id, 13.0, INK), column(42)));
+                r.spawn(score(best, 13.0, INK));
             });
+            if !open {
+                continue;
+            }
+            let place = species.iter().position(|c| c.species == shown.species).unwrap_or(0);
+            let listed = window(species.len(), place, ALIKE);
+            let others = species.len() - listed.len();
+            for champion in &species[listed] {
+                let here = champion.species == shown.species;
+                let ink = if here { ACCENT } else { FAINT };
+                let name = format!("#{:<3}{} blocks", champion.species, champion.blocks.len());
+                list.spawn((
+                    Control::Species(champion.generation, champion.species),
+                    RelativeCursorPosition::default(),
+                    line(UiRect::new(px(8), px(8), px(2), px(2))),
+                ))
+                .with_children(|r| {
+                    r.spawn((text(name, 12.0, ink), column(104)));
+                    r.spawn((text(&champion.id, 12.0, ink), column(42)));
+                    r.spawn(score(champion, 12.0, ink));
+                });
+            }
+            if others > 0 {
+                list.spawn(line(UiRect::new(px(8), px(8), px(2), px(4)))).with_child(text(
+                    format!("and {others} others"),
+                    12.0,
+                    FAINT,
+                ));
+            }
         }
         list.spawn(line(UiRect::new(px(8), px(8), px(6), px(0)))).with_children(|r| {
             r.spawn(text("PgUp/PgDn browse", 11.0, FAINT));
+            r.spawn(text("S species", 11.0, FAINT));
             r.spawn(text("L live", 11.0, FAINT));
         });
     });
@@ -315,10 +382,11 @@ pub fn keyboard(
             KeyCode::KeyF => view.follow = !view.follow,
             KeyCode::KeyC => marks.center = !marks.center,
             KeyCode::KeyV => marks.sight = !marks.sight,
-            KeyCode::PageUp | KeyCode::PageDown | KeyCode::KeyL => {
+            KeyCode::PageUp | KeyCode::PageDown | KeyCode::KeyS | KeyCode::KeyL => {
                 if let Some(watch) = &mut watch {
                     match key {
-                        KeyCode::KeyL => watch.choose(None),
+                        KeyCode::KeyL => watch.choose(None, None),
+                        KeyCode::KeyS => watch.next_species(),
                         _ => watch.turn(*key == KeyCode::PageUp),
                     }
                 }
@@ -355,13 +423,14 @@ pub fn mouse(
                     playback.seek(f64::from(at.x) + 0.5);
                 }
             }
-            Control::Generation(_) | Control::Newest if pressed && cursor.cursor_over => {
-                let chosen = match control {
-                    Control::Generation(generation) => Some(*generation),
-                    _ => None,
+            _ if pressed && cursor.cursor_over => {
+                let (generation, species) = match *control {
+                    Control::Generation(generation) => (Some(generation), None),
+                    Control::Species(generation, species) => (Some(generation), Some(species)),
+                    _ => (None, None),
                 };
                 if let Some(watch) = &mut watch {
-                    watch.choose(chosen);
+                    watch.choose(generation, species);
                 }
             }
             _ => {}
@@ -400,6 +469,7 @@ pub fn update(
         let share = match bar {
             Bar::Energy => pose.energy / replay.header.energy,
             Bar::Timeline => playback.share() as f32,
+            Bar::Progress(share) => *share,
         };
         node.width = percent(100.0 * share.clamp(0.0, 1.0));
     }
@@ -425,7 +495,7 @@ mod tests {
 
     use super::*;
     use crate::{
-        live::tests::{folder, write},
+        live::tests::{folder, write, write_as},
         replay::{Block, Muscle, Sense, tests::sample},
         scene::{Part, Stage},
     };
@@ -473,7 +543,9 @@ mod tests {
     }
 
     fn click(app: &mut App) {
-        app.world_mut().resource_mut::<ButtonInput<MouseButton>>().press(MouseButton::Left);
+        let mut buttons = app.world_mut().resource_mut::<ButtonInput<MouseButton>>();
+        buttons.release(MouseButton::Left); // left down by the previous click
+        buttons.press(MouseButton::Left);
         app.update();
         app.world_mut().resource_mut::<ButtonInput<MouseButton>>().clear();
     }
@@ -524,6 +596,14 @@ mod tests {
     }
 
     #[test]
+    fn the_line_on_stage_stays_in_a_long_list() {
+        assert_eq!(window(3, 1, 8), 0..3);
+        assert_eq!(window(20, 0, 8), 0..8);
+        assert_eq!(window(20, 10, 8), 6..14);
+        assert_eq!(window(20, 19, 8), 12..20);
+    }
+
+    #[test]
     fn marks_appear_on_demand() {
         let mut app = app();
         let visible = |app: &mut App| {
@@ -539,8 +619,9 @@ mod tests {
     }
 
     #[test]
-    fn a_click_on_a_generation_changes_the_creature() {
+    fn a_click_on_a_generation_or_a_species_changes_the_creature() {
         let run = folder("click");
+        write_as(&run, "c3", 0, 0.5, 95, "b");
         write(&run, "c1", 0, 1.0, 90);
         write(&run, "c2", 1, 2.0, 80);
         let mut app = app();
@@ -563,6 +644,13 @@ mod tests {
         press(&mut app, KeyCode::KeyL);
         assert_eq!(state(&mut app), "c2");
         assert_eq!(app.world().resource::<Watch>().chosen, None);
+        press(&mut app, KeyCode::PageDown);
+        let other = app.world().resource::<Watch>().alike()[1].species;
+        cursor::<With<Control>>(&mut app, Some(Control::Species(0, other)), 0.0);
+        click(&mut app);
+        assert_eq!(state(&mut app), "c3");
+        press(&mut app, KeyCode::KeyS);
+        assert_eq!(state(&mut app), "c1");
     }
 
     #[test]
@@ -572,7 +660,7 @@ mod tests {
             id: String::new(),
             parent: None,
             generation: 0,
-            blocks: vec![Block { size: [0.1; 3] }],
+            blocks: vec![Block { id: "a".into(), size: [0.1; 3] }],
             muscles: vec![Muscle { force: 300.0 }, Muscle { force: 70.2 }],
             senses: vec![sense("eye"), sense("touch"), sense("eye")],
         };

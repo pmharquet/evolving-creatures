@@ -1,5 +1,5 @@
-//! Follows an evolution while it runs: finds the best creature of each generation by itself, and
-//! puts the newest one on stage as soon as its replay is written.
+//! Follows an evolution while it runs: finds the best creature of each generation and of each of
+//! its species by itself, and puts the newest one on stage as soon as its replay is written.
 
 use std::{
     collections::{BTreeMap, HashMap},
@@ -9,6 +9,7 @@ use std::{
 };
 
 use bevy::prelude::*;
+use serde::Deserialize;
 
 use crate::{
     playback::Playback,
@@ -17,14 +18,74 @@ use crate::{
 };
 
 const PAUSE: f32 = 1.0; // seconds between two looks at the folder
+const SILENCE: u64 = 600; // seconds without a birth after which a run has stopped
 
+/// The best creature of a species in one generation.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Champion {
     pub generation: u32,
     pub id: String,
     pub score: f32,
+    /// Species are numbered in the order they appeared.
+    pub species: usize,
+    /// Inherited blocks: those who have the same ones are of one species.
+    pub blocks: Vec<String>,
     file: PathBuf,
     written: SystemTime,
+}
+
+/// How far a run has got, in words.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Progress {
+    pub share: f32,
+    pub generation: String,
+    pub births: String,
+    pub left: String,
+}
+
+/// The note that evolution leaves in the folder of the run after each birth.
+#[derive(Deserialize)]
+struct Note {
+    born: u32,
+    population: u32,
+    generations: u32,
+    /// Unknown until a first birth.
+    seconds_left: Option<u64>,
+}
+
+impl Progress {
+    /// None for a run made before notes, or if the note is being written.
+    fn read(run: &Path) -> Option<Self> {
+        let path = run.join("progress.json");
+        let age = fs::metadata(&path).ok()?.modified().ok()?.elapsed().unwrap_or_default();
+        let note = serde_json::from_slice(&fs::read(path).ok()?).ok()?;
+        Self::new(&note, age.as_secs())
+    }
+
+    fn new(note: &Note, age: u64) -> Option<Self> {
+        // Founders are generation 0.
+        let all = note.population * (note.generations + 1);
+        let (generation, born) =
+            (note.born.checked_div(note.population)?, note.born.checked_rem(note.population)?);
+        let finished = note.born >= all;
+        let left = match note.seconds_left {
+            _ if finished => "finished".into(),
+            _ if age > SILENCE => "stopped".into(),
+            None => String::new(),
+            Some(seconds) => match seconds.saturating_sub(age).div_ceil(60).max(1) {
+                minutes @ ..60 => format!("{minutes} min left"),
+                minutes => format!("{} h {:02} left", minutes / 60, minutes % 60),
+            },
+        };
+        let (generation, born) =
+            if finished { (note.generations, note.population) } else { (generation, born) };
+        Some(Self {
+            share: (note.born as f32 / all as f32).min(1.0),
+            generation: format!("Generation {generation} of {}", note.generations),
+            births: format!("{born} of {} born", note.population),
+            left,
+        })
+    }
 }
 
 /// The replays of the run being watched.
@@ -35,10 +96,13 @@ pub struct Watch {
     folder: PathBuf,
     /// Files already read, so that each one is opened once. None: not a replay we can show.
     read: HashMap<PathBuf, (SystemTime, Option<Champion>)>,
-    /// The best of each generation, oldest first.
-    pub champions: Vec<Champion>,
+    /// For each generation, oldest first, the best of each species, best first.
+    pub generations: Vec<Vec<Champion>>,
+    pub progress: Option<Progress>,
     /// None follows the newest generation.
     pub chosen: Option<u32>,
+    /// None shows the best of all species. So does a species that the generation does not have.
+    pub species: Option<usize>,
     on_stage: Option<Champion>,
     /// The user asked for another creature, so even a paused one must leave.
     asked: bool,
@@ -51,18 +115,21 @@ impl Watch {
             root: root.to_path_buf(),
             folder: PathBuf::new(),
             read: HashMap::new(),
-            champions: Vec::new(),
+            generations: Vec::new(),
+            progress: None,
             chosen: None,
+            species: None,
             on_stage: None,
             asked: false,
         };
         watch.look();
-        (!watch.champions.is_empty()).then_some(watch)
+        (!watch.generations.is_empty()).then_some(watch)
     }
 
-    /// Reads what is new in the folder. True if the champions changed.
+    /// Reads what is new in the folder. True if there is something new.
     fn look(&mut self) -> bool {
         let mut files = Vec::new();
+        let before = self.folder.clone();
         // Someone looking at an old generation stays in its run.
         let staying = self.chosen.is_some() && self.folder.is_dir();
         find_replays(if staying { &self.folder } else { &self.root }, &mut files);
@@ -75,24 +142,43 @@ impl Watch {
             };
             self.folder = folder.to_path_buf();
         }
-        let mut best = BTreeMap::<u32, Champion>::new();
-        for (written, file) in files {
-            if file.parent() != Some(&self.folder) {
-                continue;
-            }
-            if let Some(found) = self.champion(&file, written)
-                && best.get(&found.generation).is_none_or(|b| b.score < found.score)
-            {
-                best.insert(found.generation, found);
+        files.retain(|(_, file)| file.parent() == Some(&self.folder));
+        let mut found: Vec<Champion> =
+            files.iter().filter_map(|(written, file)| self.champion(file, *written)).collect();
+        // In the order of birth: names are numbered, so the shorter one comes first.
+        found.sort_by_key(|c| (c.generation, c.id.len(), c.id.clone()));
+        let mut species = HashMap::new();
+        let mut best = BTreeMap::<(u32, usize), Champion>::new();
+        for mut champion in found {
+            let next = species.len() + 1;
+            champion.species = *species.entry(champion.blocks.clone()).or_insert(next);
+            let place = (champion.generation, champion.species);
+            if best.get(&place).is_none_or(|b| b.score < champion.score) {
+                best.insert(place, champion);
             }
         }
-        let champions: Vec<_> = best.into_values().collect();
+        let mut generations: Vec<Vec<Champion>> = Vec::new();
+        for champion in best.into_values() {
+            match generations.last_mut() {
+                Some(alike) if alike[0].generation == champion.generation => alike.push(champion),
+                _ => generations.push(vec![champion]),
+            }
+        }
+        for generation in &mut generations {
+            generation.sort_by(|a, b| b.score.total_cmp(&a.score));
+        }
+
+        let progress = self.run().and_then(Progress::read);
+        let further = progress != self.progress && progress.is_some();
+        if further || self.folder != before {
+            self.progress = progress;
+        }
         // An unreadable folder is no reason to clear the stage.
-        let changed = !champions.is_empty() && champions != self.champions;
+        let changed = !generations.is_empty() && generations != self.generations;
         if changed {
-            self.champions = champions;
+            self.generations = generations;
         }
-        changed
+        changed || further
     }
 
     fn champion(&mut self, file: &Path, written: SystemTime) -> Option<Champion> {
@@ -101,46 +187,71 @@ impl Watch {
         {
             return champion.clone();
         }
-        let champion = Replay::header(file).ok().map(|header| Champion {
-            generation: header.genome.generation,
-            id: header.genome.id,
-            score: header.score.distance,
-            file: file.to_path_buf(),
-            written,
+        let champion = Replay::header(file).ok().map(|header| {
+            let mut blocks: Vec<_> = header.genome.blocks.into_iter().map(|b| b.id).collect();
+            blocks.sort();
+            Champion {
+                generation: header.genome.generation,
+                id: header.genome.id,
+                score: header.score.distance,
+                species: 0,
+                blocks,
+                file: file.to_path_buf(),
+                written,
+            }
         });
         self.read.insert(file.to_path_buf(), (written, champion.clone()));
         champion
     }
 
+    /// The best of each species in the generation to show.
+    pub fn alike(&self) -> &[Champion] {
+        let chosen = |g: &&Vec<Champion>| self.chosen == Some(g[0].generation);
+        self.generations.iter().find(chosen).or(self.generations.last()).map_or(&[], |g| g)
+    }
+
     /// The one that should be on stage.
     pub fn wanted(&self) -> Option<&Champion> {
-        let chosen = |c: &&Champion| self.chosen == Some(c.generation);
-        self.champions.iter().find(chosen).or(self.champions.last())
+        let alike = self.alike();
+        alike.iter().find(|c| self.species == Some(c.species)).or(alike.first())
     }
 
-    /// The run's name: replays of an evolution lie one folder deeper.
-    pub fn name(&self) -> String {
+    /// Where the run is stored: replays of an evolution lie one folder deeper.
+    fn run(&self) -> Option<&Path> {
         let deeper = self.folder.file_name().is_some_and(|name| name == "replays");
-        let run = if deeper { self.folder.parent() } else { Some(self.folder.as_path()) };
-        run.and_then(Path::file_name).unwrap_or_default().to_string_lossy().into_owned()
+        if deeper { self.folder.parent() } else { Some(&self.folder) }
     }
 
-    /// Shows the best of a generation, and stays there; None goes back to the newest.
-    pub fn choose(&mut self, generation: Option<u32>) {
-        self.chosen = generation;
-        self.asked = true;
+    pub fn name(&self) -> String {
+        self.run().and_then(Path::file_name).unwrap_or_default().to_string_lossy().into_owned()
     }
 
-    /// Moves through the generations. Going past the newest follows the run again.
+    /// Stays on a generation, and on a species or on the best of all; no generation follows the
+    /// newest one again.
+    pub fn choose(&mut self, generation: Option<u32>, species: Option<usize>) {
+        (self.chosen, self.species, self.asked) = (generation, species, true);
+    }
+
+    /// Moves through the generations, with the same species where it exists. Going past the
+    /// newest follows the run again.
     pub fn turn(&mut self, forward: bool) {
         let Some(now) = self.wanted().map(|c| c.generation) else { return };
-        let mut others = self.champions.iter().map(|c| c.generation);
+        let mut others = self.generations.iter().map(|g| g[0].generation);
         let next = if forward {
             others.find(|g| *g > now)
         } else {
             others.rfind(|g| *g < now).or(Some(now))
         };
-        self.choose(next);
+        self.choose(next, self.species);
+    }
+
+    /// Goes to the next species of the same generation, from the best to the worst, then around.
+    pub fn next_species(&mut self) {
+        let Some(now) = self.wanted() else { return };
+        let (generation, alike) = (now.generation, self.alike());
+        let place = alike.iter().position(|c| c.species == now.species).unwrap_or(0);
+        let next = alike[(place + 1) % alike.len()].species;
+        self.choose(Some(generation), Some(next));
     }
 
     /// The replay to put on stage, if it must change. An unreadable one is tried again later.
@@ -230,16 +341,21 @@ pub mod tests {
 
     /// Files written in the same instant would have no newest one.
     pub fn write(run: &Path, id: &str, generation: u32, score: f32, age: u64) {
+        write_as(run, id, generation, score, age, "a");
+    }
+
+    /// A creature of the species that has only this block.
+    pub fn write_as(run: &Path, id: &str, generation: u32, score: f32, age: u64, block: &str) {
         let folder = run.join("replays");
         fs::create_dir_all(&folder).unwrap();
         let path = folder.join(format!("{id}.replay"));
-        fs::write(&path, bytes_of(id, generation, score)).unwrap();
+        fs::write(&path, bytes_of(id, generation, score, block)).unwrap();
         let time = SystemTime::now() - std::time::Duration::from_secs(age);
         fs::File::options().write(true).open(path).unwrap().set_modified(time).unwrap();
     }
 
     fn list(watch: &Watch) -> Vec<(u32, &str)> {
-        watch.champions.iter().map(|c| (c.generation, c.id.as_str())).collect()
+        watch.generations.iter().map(|g| (g[0].generation, g[0].id.as_str())).collect()
     }
 
     fn on_stage(watch: &mut Watch, playing: bool) -> Option<String> {
@@ -255,7 +371,7 @@ pub mod tests {
         write(&run, "c2", 0, 3.0, 80);
         write(&run, "c3", 1, 2.0, 70);
         fs::write(run.join("replays/c4.replay"), "an older version").unwrap();
-        fs::write(run.join("replays/c5.replay.part"), bytes_of("c5", 1, 9.0)).unwrap();
+        fs::write(run.join("replays/c5.replay.part"), bytes_of("c5", 1, 9.0, "a")).unwrap();
         let watch = Watch::new(&run).unwrap();
         assert_eq!(list(&watch), [(0, "c2"), (1, "c3")]);
         assert_eq!(watch.name(), "hills");
@@ -293,5 +409,66 @@ pub mod tests {
         watch.turn(true);
         assert_eq!((watch.chosen, on_stage(&mut watch, true).unwrap()), (None, "d1".into()));
         assert_eq!(watch.name(), "new");
+    }
+
+    #[test]
+    fn the_best_of_each_species_is_found_and_keeps_its_number() {
+        let run = folder("species");
+        write_as(&run, "c9", 0, 1.0, 90, "two legs");
+        write_as(&run, "c10", 0, 3.0, 80, "a tail");
+        write_as(&run, "c70", 1, 2.0, 70, "a tail");
+        write_as(&run, "c71", 1, 4.0, 60, "a tail");
+        write_as(&run, "c72", 1, 5.0, 50, "a neck");
+        write_as(&run, "c73", 1, 0.5, 40, "two legs");
+        let mut watch = Watch::new(&run).unwrap();
+        let all = |watch: &Watch| -> Vec<(usize, String)> {
+            watch.alike().iter().map(|c| (c.species, c.id.clone())).collect()
+        };
+        let expected = [(3, "c72".into()), (2, "c71".into()), (1, "c73".into())];
+        assert_eq!(all(&watch), expected);
+        watch.next_species();
+        assert_eq!((watch.chosen, on_stage(&mut watch, true).unwrap()), (Some(1), "c71".into()));
+        watch.turn(false);
+        assert_eq!(on_stage(&mut watch, true).unwrap(), "c10", "the same species, earlier");
+        watch.next_species();
+        watch.next_species();
+        assert_eq!(watch.species, Some(2), "around the two species of that generation");
+        watch.choose(None, None);
+        assert_eq!(on_stage(&mut watch, true).unwrap(), "c72");
+    }
+
+    #[test]
+    fn progress_is_told_in_words() {
+        let told = |born, seconds_left, age| {
+            let note = Note { born, population: 64, generations: 8, seconds_left };
+            let p = Progress::new(&note, age).unwrap();
+            [p.generation, p.births, p.left].join(", ")
+        };
+        assert_eq!(told(300, Some(5700), 60), "Generation 4 of 8, 44 of 64 born, 1 h 34 left");
+        assert_eq!(told(320, Some(90), 60), "Generation 5 of 8, 0 of 64 born, 1 min left");
+        assert_eq!(told(320, None, 5), "Generation 5 of 8, 0 of 64 born, ");
+        assert_eq!(told(320, Some(5700), 900), "Generation 5 of 8, 0 of 64 born, stopped");
+        assert_eq!(told(576, Some(0), 9000), "Generation 8 of 8, 64 of 64 born, finished");
+    }
+
+    #[test]
+    fn the_note_of_a_run_is_read_as_it_changes() {
+        let run = folder("note");
+        write(&run, "c1", 0, 1.0, 90);
+        let mut watch = Watch::new(&run).unwrap();
+        assert!(watch.progress.is_none() && !watch.look());
+        let note = |born: u32| {
+            let note = format!(
+                "{{\"born\": {born}, \"population\": 64, \"generations\": 1, \"seconds_left\": 50}}"
+            );
+            fs::write(run.join("progress.json"), note).unwrap();
+        };
+        note(32);
+        assert!(watch.look() && watch.progress.as_ref().unwrap().share == 0.25);
+        assert!(!watch.look());
+        fs::write(run.join("progress.json"), "{\"bor").unwrap();
+        assert!(!watch.look() && watch.progress.is_some(), "half a note changes nothing");
+        note(33);
+        assert!(watch.look());
     }
 }
