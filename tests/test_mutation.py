@@ -4,7 +4,7 @@ import pytest
 from creatures import BRANCHED
 from evolving_creatures.body import build_model, check_body
 from evolving_creatures.genome import Genome
-from evolving_creatures.mutation import SHARES, founder, mutate
+from evolving_creatures.mutation import SHARES, Mutator, founder, mutate
 
 
 def parts(genome: Genome) -> dict[str, type]:
@@ -37,6 +37,33 @@ def test_lineages_stay_viable_and_varied():
             assert build_model(genome).nu == len(genome.muscles) > 0
     assert seen == {kind.__name__ for kind in SHARES}
     assert max(sizes) >= 6
+
+
+def test_new_blocks_are_small_copies_of_those_of_founders():
+    small, large = (
+        add(Mutator("c", np.random.default_rng(3)), BRANCHED)
+        for add in (Mutator.add_block, Mutator.add_large_block)
+    )
+    bud, block = small.blocks[-1], large.blocks[-1]
+    assert bud.joint.at == block.joint.at
+    assert 0.05 < bud.mass / block.mass < 0.1
+    for one, two in zip(small.muscles_of(bud), large.muscles_of(block), strict=True):
+        assert 0.1 < one.force / two.force < 0.25
+    assert small.blocks[:-1] == large.blocks[:-1] == BRANCHED.blocks
+
+
+def test_a_bud_may_grow_or_shrink_with_its_muscles():
+    rng, volumes = np.random.default_rng(4), []
+    for lineage in range(12):
+        genome = Mutator(f"b{lineage}", rng).add_block(BRANCHED)
+        bud = genome.blocks[-1]
+        for generation in range(20):
+            child, _ = mutate(genome, f"c{lineage}x{generation}", rng, 1)
+            if any(b.id == bud.id for b in child.blocks):
+                genome = child
+        now = next(b for b in genome.blocks if b.id == bud.id)
+        volumes.append(now.mass / bud.mass)
+    assert max(volumes) > 3 and min(volumes) < 1
 
 
 def test_surviving_parts_keep_their_names():

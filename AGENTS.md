@@ -36,6 +36,7 @@ How UI text and docs read. Write the English source.
 - Run one GPU speed measurement at a time, and check that learning and movement are real before trusting it. Why: parallel runs understated speed several times over, and a flat reward went unnoticed at first. (#1)
 - Judge a gait or a body on the median of at least 64 starts, never on the best of a search. Why: a reflex picked among 2,048 showed 0.257 m/s, but 0.058 over 256 starts. (#2)
 - Look at how scores spread before quoting a median, and split groups that have nothing in common. Why: a mixed sample of 24 children made inheritance look useless, when it is worth four times a blank brain as long as muscles stay the same. (#6)
+- Before crediting a new part of bodies with progress, take it away and let both bodies learn again for as long. Why: evolution gave blocks to its best creatures, and they went as far without them. (#10)
 - Replay any new gait with `replay` at a 1 ms step before trusting it. Why: creatures exploit physics flaws, and training runs a coarse 5 ms step. (#2)
 - Give every new ground rolling resistance, as `GROUND` does. Why: without it, a straight body pushed once rolls 60 m for free. (#2)
 - Get contacts with relief from `ReliefContacts`, never from MuJoCo Warp's heightfield. Why: its contacts are tilted even on level ground, and a gait lost two thirds of its speed there. (#6)
