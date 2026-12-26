@@ -29,6 +29,7 @@ use bevy::{
     prelude::*,
     render::{
         RenderPlugin,
+        settings::{Backends, RenderCreation, WgpuSettings},
         view::screenshot::{Screenshot, save_to_disk},
     },
     window::WindowResolution,
@@ -108,6 +109,16 @@ fn systems() -> ScheduleConfigs<ScheduleSystem> {
         .chain()
 }
 
+/// On Windows, Vulkan loses up to 1 MB per second as long as the window is open, even when nothing
+/// moves: 9 GB after two hours. DirectX does not. `WGPU_BACKEND` still chooses another one.
+fn graphics() -> RenderCreation {
+    let mut settings = WgpuSettings::default();
+    if cfg!(windows) && std::env::var_os("WGPU_BACKEND").is_none() {
+        settings.backends = Some(Backends::DX12);
+    }
+    settings.into()
+}
+
 fn run() -> Result<(), String> {
     let options = options()?;
     let path = options
@@ -142,7 +153,11 @@ fn run() -> Result<(), String> {
         DefaultPlugins
             .set(WindowPlugin { primary_window: Some(window), ..default() })
             // A picture must wait for its shaders; the window opens without them.
-            .set(RenderPlugin { synchronous_pipeline_compilation: taking_picture, ..default() }),
+            .set(RenderPlugin {
+                synchronous_pipeline_compilation: taking_picture,
+                render_creation: graphics(),
+                ..default()
+            }),
     )
     .insert_resource(Shown(replay.pose(0.0)))
     .insert_resource(CurrentReplay(replay))
