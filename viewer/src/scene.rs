@@ -1,24 +1,24 @@
 //! What is on stage: gray tiles, soft light, and a see-through creature.
 //!
 //! The style follows the 2013 videos of muscle-driven bipeds: pale translucent blocks around blue
-//! bones, and red muscles that hug these bones and swell with effort.
+//! bones, and red muscles that hug these bones, shorten and swell.
 
-use std::f32::consts::{FRAC_PI_2, PI, TAU};
+use std::f32::consts::FRAC_PI_2;
 
 use bevy::{
     asset::RenderAssetUsages,
-    camera::Exposure,
+    camera::{Exposure, visibility::NoFrustumCulling},
     core_pipeline::tonemapping::Tonemapping,
     image::{ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor},
     input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll, MouseScrollUnit},
     light::{CascadeShadowConfigBuilder, DirectionalLightShadowMap, NotShadowCaster},
     math::Affine2,
-    mesh::Indices,
     prelude::*,
-    render::render_resource::{Extent3d, PrimitiveTopology, TextureDimension, TextureFormat},
+    render::render_resource::{Extent3d, TextureDimension, TextureFormat},
 };
 
 use crate::{
+    muscle::{self, Build},
     playback::Playback,
     replay::{Eye, Pose, RAYS, Replay, Spot},
 };
@@ -27,9 +27,6 @@ pub const HORIZON: Color = Color::srgb(0.985, 0.99, 1.0);
 const FLESH: Color = Color::srgba(0.66, 0.81, 0.94, 0.27);
 const EDGE: Color = Color::srgba(0.45, 0.63, 0.80, 0.42);
 const BONE: Color = Color::srgb(0.02, 0.30, 0.68);
-const TENDON: Color = Color::srgb(0.80, 0.82, 0.84);
-const AT_REST: LinearRgba = LinearRgba::rgb(0.22, 0.035, 0.035);
-const AT_WORK: LinearRgba = LinearRgba::rgb(0.80, 0.03, 0.02);
 const ON_GROUND: Color = Color::srgba(0.95, 0.60, 0.10, 0.55);
 const ON_WATER: Color = Color::srgba(0.05, 0.45, 0.95, 0.75);
 const EDGE_RADIUS: f32 = 0.0011; // m
@@ -65,17 +62,11 @@ pub struct Stage;
 #[derive(Component)]
 pub enum Part {
     Block(usize),
-    /// One of the four points of each muscle, in order.
-    Stop(usize),
-    /// The piece of tendon that crosses a joint, from one block to the next.
-    Crossing {
-        ends: [Spot; 2],
-        radius: f32,
-    },
-    /// The red part of a muscle.
-    Belly {
-        muscle: usize,
-        radius: f32,
+    /// In the order of the genome, with the four points it goes through.
+    Muscle {
+        index: usize,
+        stops: [Spot; 4],
+        build: Build,
     },
     Center,
     /// Mark on the ground right below the center of mass.
@@ -92,10 +83,6 @@ pub fn stage_rotation() -> Quat {
     Quat::from_rotation_x(-FRAC_PI_2)
 }
 
-pub fn muscle_color(activation: f32) -> Color {
-    AT_REST.mix(&AT_WORK, activation.clamp(0.0, 1.0)).into()
-}
-
 /// Stretches a rod one meter long and one meter wide between two points.
 fn between(start: Vec3, end: Vec3, radius: f32) -> Transform {
     let line = end - start;
@@ -104,29 +91,6 @@ fn between(start: Vec3, end: Vec3, radius: f32) -> Transform {
         rotation: Quat::from_rotation_arc(Vec3::Y, line.normalize_or(Vec3::Y)),
         scale: Vec3::new(radius, line.length(), radius),
     }
-}
-
-/// A muscle is thick in the middle and thin where it becomes tendon.
-fn belly() -> Mesh {
-    let (rings, sides) = (24, 20);
-    let (mut positions, mut normals, mut indices) = (Vec::new(), Vec::new(), Vec::new());
-    for ring in 0..=rings {
-        let along = ring as f32 / rings as f32;
-        let radius = 0.30 + 0.70 * (PI * along).sin().max(0.0).powf(0.8);
-        for side in 0..=sides {
-            let (sin, cos) = (TAU * side as f32 / sides as f32).sin_cos();
-            positions.push([radius * cos, along - 0.5, radius * sin]);
-            normals.push([cos, 0.0, sin]);
-            if ring < rings && side < sides {
-                let (near, far) = (ring * (sides + 1) + side, (ring + 1) * (sides + 1) + side);
-                indices.extend([near, far, near + 1, near + 1, far, far + 1]);
-            }
-        }
-    }
-    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
-        .with_inserted_indices(Indices::U32(indices))
 }
 
 /// The twelve edges of a box around the origin.
@@ -141,16 +105,22 @@ fn edges(size: Vec3) -> impl Iterator<Item = (Vec3, Vec3)> {
     })
 }
 
+/// Makes a bone long enough to hold the muscles attached along it.
+fn reach([from, to]: [f32; 2], held: impl Iterator<Item = f32>, radius: f32) -> (f32, f32) {
+    // Its round tips hold what lies a little further.
+    let spare = 0.7 * radius;
+    held.fold((from, to), |(from, to), x| (from.min(x + spare), to.max(x - spare)))
+}
+
 /// Meshes and materials that many parts share.
 struct Look {
     cube: Handle<Mesh>,
     rod: Handle<Mesh>,
     ball: Handle<Mesh>,
-    belly: Handle<Mesh>,
     flesh: Handle<StandardMaterial>,
     edge: Handle<StandardMaterial>,
     bone: Handle<StandardMaterial>,
-    tendon: Handle<StandardMaterial>,
+    muscle: Handle<StandardMaterial>,
     white: Handle<StandardMaterial>,
     black: Handle<StandardMaterial>,
 }
@@ -173,11 +143,10 @@ impl Look {
             cube: meshes.add(Cuboid::new(1.0, 1.0, 1.0)),
             rod: meshes.add(Cylinder::new(1.0, 1.0)),
             ball: meshes.add(Sphere::new(1.0).mesh().uv(32, 18)),
-            belly: meshes.add(belly()),
             flesh: paint(FLESH, 0.5),
             edge: paint(EDGE, 0.5),
             bone: paint(BONE, 0.45),
-            tendon: paint(TENDON, 0.6),
+            muscle: paint(Color::WHITE, 0.5), // the mesh holds the colors
             white: paint(Color::srgb(0.97, 0.97, 0.95), 0.25),
             black: paint(Color::srgb(0.04, 0.04, 0.06), 0.15),
         }
@@ -232,9 +201,15 @@ pub fn spawn_creature(
         width.min(height)
     };
 
-    for [start, end] in &header.bones {
+    for (i, [start, end]) in header.bones.iter().enumerate() {
         let radius = (0.09 * thickness(start) + 0.004).clamp(0.005, 0.014);
-        let (from, to) = (Vec3::from(start.position), Vec3::from(end.position));
+        let (mut from, mut to) = (Vec3::from(start.position), Vec3::from(end.position));
+        // The first bone of a block goes along it; the others lead to joints.
+        if i == 0 || header.bones[i - 1][0].block != start.block {
+            let tips = header.muscles.iter().flat_map(|stops| [&stops[0], &stops[3]]);
+            let held = tips.filter(|tip| tip.block == start.block).map(|tip| tip.position[0]);
+            (from.x, to.x) = reach([from.x, to.x], held, radius);
+        }
         commands.entity(blocks[start.block]).with_children(|parent| {
             parent.spawn((
                 Mesh3d(look.rod.clone()),
@@ -252,51 +227,19 @@ pub fn spawn_creature(
     }
 
     for (index, stops) in header.muscles.iter().enumerate() {
-        let points = stops.map(|stop| Vec3::from(stop.position));
-        // Its red part lies along the longer of its two straight ends.
-        let ends = [(0, 1), (2, 3)];
-        let length = |(a, b): (usize, usize)| points[a].distance(points[b]);
-        let (from, to) = if length(ends[0]) > length(ends[1]) { ends[0] } else { ends[1] };
+        // As thick as its force asks for, but no more than what its blocks can hold.
+        let room = thickness(&stops[0]).min(thickness(&stops[3]));
         let radius = (0.0006 * header.genome.muscles[index].force.sqrt())
             .clamp(0.0045, 0.015)
-            .min(0.17 * thickness(&stops[from]));
-        let tendon = 0.34 * radius;
-        for (a, b) in ends {
-            commands.spawn((
-                Mesh3d(look.rod.clone()),
-                MeshMaterial3d(look.tendon.clone()),
-                between(points[a], points[b], tendon),
-                ChildOf(blocks[stops[a].block]),
-            ));
-        }
-        for (i, stop) in stops.iter().enumerate() {
-            commands.spawn((
-                Part::Stop(4 * index + i),
-                Mesh3d(look.ball.clone()),
-                MeshMaterial3d(look.tendon.clone()),
-                Transform::from_translation(points[i]).with_scale(Vec3::splat(1.2 * tendon)),
-                ChildOf(blocks[stop.block]),
-            ));
-        }
+            .min(0.17 * room);
+        let ways = replay.0.frames().iter().step_by(10).map(|pose| place_all(stops, pose));
         commands.spawn((
-            Part::Crossing { ends: [stops[1], stops[2]], radius: tendon },
-            Mesh3d(look.rod.clone()),
-            MeshMaterial3d(look.tendon.clone()),
+            Part::Muscle { index, stops: *stops, build: Build::new(radius, ways) },
+            Mesh3d(meshes.add(muscle::mesh())),
+            MeshMaterial3d(look.muscle.clone()),
             Transform::default(),
+            NoFrustumCulling, // its shape changes, and so would its bounds
             ChildOf(stage),
-        ));
-        let (low, high) =
-            (points[from].lerp(points[to], 0.08), points[from].lerp(points[to], 0.92));
-        commands.spawn((
-            Part::Belly { muscle: index, radius },
-            Mesh3d(look.belly.clone()),
-            MeshMaterial3d(materials.add(StandardMaterial {
-                base_color: muscle_color(0.0),
-                perceptual_roughness: 0.5,
-                ..default()
-            })),
-            between(low, high, radius),
-            ChildOf(blocks[stops[from].block]),
         ));
     }
 
@@ -366,36 +309,36 @@ fn spawn_eye(commands: &mut Commands, look: &Look, block: Entity, eye: &Eye, rad
     }
 }
 
+fn place(spot: &Spot, pose: &Pose) -> Vec3 {
+    let (position, rotation) = pose.blocks[spot.block];
+    position + rotation * Vec3::from(spot.position)
+}
+
+fn place_all(spots: &[Spot; 4], pose: &Pose) -> [Vec3; 4] {
+    spots.each_ref().map(|spot| place(spot, pose))
+}
+
+/// What gives a part its shape and its color.
+type Painted<'a> = (&'a Mesh3d, &'a MeshMaterial3d<StandardMaterial>);
+
 pub fn show_pose(
     replay: Res<CurrentReplay>,
     playback: Res<Playback>,
     mut shown: ResMut<Shown>,
-    mut parts: Query<(&Part, &mut Transform, Option<&MeshMaterial3d<StandardMaterial>>)>,
+    mut parts: Query<(&Part, &mut Transform, Option<Painted>)>,
+    mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
     shown.0 = replay.0.pose(playback.position);
     let pose = &shown.0;
-    let place = |spot: &Spot| {
-        let (position, rotation) = pose.blocks[spot.block];
-        position + rotation * Vec3::from(spot.position)
-    };
-    let mut paint = |material: Option<&MeshMaterial3d<StandardMaterial>>, color: Color| {
-        if let Some(mut m) = material.and_then(|m| materials.get_mut(&m.0)) {
-            m.base_color = color;
-        }
-    };
-    for (part, mut transform, material) in &mut parts {
+    for (part, mut transform, look) in &mut parts {
         match part {
             Part::Block(i) => (transform.translation, transform.rotation) = pose.blocks[*i],
-            Part::Stop(_) => {}
-            Part::Crossing { ends: [start, end], radius } => {
-                *transform = between(place(start), place(end), *radius);
-            }
-            Part::Belly { muscle, radius } => {
-                let effort = pose.activations[*muscle];
-                let swollen = radius * (1.0 + 0.25 * effort);
-                (transform.scale.x, transform.scale.z) = (swollen, swollen);
-                paint(material, muscle_color(effort));
+            Part::Muscle { index, stops, build } => {
+                if let Some(mut mesh) = look.and_then(|(mesh, _)| meshes.get_mut(&mesh.0)) {
+                    let effort = pose.activations[*index];
+                    muscle::show(&mut mesh, build, place_all(stops, pose), effort);
+                }
             }
             Part::Center => transform.translation = pose.center,
             Part::Plumb => {
@@ -408,9 +351,11 @@ pub fn show_pose(
                 let direction = pose.blocks[eye.block].1 * *direction;
                 // Rays that meet nothing are not drawn: they would hide the others.
                 let radius = if distance < SIGHT { 0.0014 } else { 0.0 };
-                let start = place(eye);
+                let start = place(eye, pose);
                 *transform = between(start, start + direction * distance, radius);
-                paint(material, if wet { ON_WATER } else { ON_GROUND });
+                if let Some(mut m) = look.and_then(|(_, m)| materials.get_mut(&m.0)) {
+                    m.base_color = if wet { ON_WATER } else { ON_GROUND };
+                }
             }
         }
     }
@@ -619,9 +564,10 @@ mod tests {
     }
 
     #[test]
-    fn muscles_redden_with_effort() {
-        let (rest, work) = (muscle_color(0.0).to_linear(), muscle_color(1.0).to_linear());
-        assert!(work.red > 3.0 * rest.red && work.blue <= rest.blue);
+    fn bones_reach_the_muscles_they_hold() {
+        assert_eq!(reach([0.0, 0.2], [0.05, 0.15].into_iter(), 0.01), (0.0, 0.2));
+        let (from, to) = reach([0.03, 0.2], [0.01, 0.22].into_iter(), 0.01);
+        assert!((from - 0.017).abs() < 1e-6 && (to - 0.213).abs() < 1e-6);
     }
 
     #[test]

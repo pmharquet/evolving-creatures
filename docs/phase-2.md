@@ -54,8 +54,10 @@ generation and the score.
 
 - Gray tiles of 50 cm, white sky, sharp shadows of bones and muscles only.
 - Pale see-through blocks with fine edges, blue bones inside.
-- Muscles that hug the bones: a red belly that swells and brightens with effort, between two
-  pale tendons.
+- Muscles that hug the bones, each in one curved piece: a red belly that thins out into a pale
+  tendon at both ends. When a muscle pulls, its belly brightens; as it gets shorter, it gets
+  thicker, and its tendons keep their length. The curve rounds off the four points of the
+  simulated cable, and keeps its two ends and the middle of its passage beside the joint.
 - Eyes, sunk in their block. Their rays are hidden until asked for, orange on the ground and blue
   on water. Balance and touch cannot be seen, so the panel lists them.
 - On demand, a black dot at the center of mass and a ring on the ground right below it.

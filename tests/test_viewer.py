@@ -38,7 +38,9 @@ def test_the_viewer_draws_what_was_simulated(genome, relief, tmp_path):
         d = env.sim.data
         places = d.xpos.numpy()[1, bodies] + shift
         poses = np.concatenate([places, d.xquat.numpy()[1, bodies]], axis=1)
-        sites = d.site_xpos.numpy()[1, stops] + shift
+        sites = (d.site_xpos.numpy()[1, stops] + shift).reshape(-1, 4, 3)
+        # Muscles are drawn as curves, which keep both ends and the middle of the crossing.
+        sites = np.stack([sites[:, 0], sites[:, 1:3].mean(1), sites[:, 3]], axis=1)
         center = d.subtree_com.numpy()[1, 1] + shift
         simulated.append(np.concatenate([poses, sites, center], axis=None))
     simulated = np.array(simulated)

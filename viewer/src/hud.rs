@@ -4,9 +4,10 @@ use bevy::{prelude::*, ui::RelativeCursorPosition};
 
 use crate::{
     live::Watch,
+    muscle,
     playback::Playback,
     replay::{Genome, Pose},
-    scene::{CurrentReplay, Marks, OfReplay, Orbiting, Shown, View, muscle_color},
+    scene::{CurrentReplay, Marks, OfReplay, Orbiting, Shown, View},
 };
 
 const INK: Color = Color::srgb(0.13, 0.15, 0.19);
@@ -403,7 +404,7 @@ pub fn update(
         node.width = percent(100.0 * share.clamp(0.0, 1.0));
     }
     for (dot, mut color) in &mut dots {
-        color.0 = muscle_color(pose.activations[dot.0]);
+        color.0 = muscle::color(pose.activations[dot.0]);
     }
 }
 

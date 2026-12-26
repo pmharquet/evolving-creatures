@@ -9,6 +9,7 @@ mod check;
 mod course;
 mod hud;
 mod live;
+mod muscle;
 mod playback;
 mod replay;
 mod scene;
