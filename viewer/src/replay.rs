@@ -12,10 +12,12 @@ use std::{
 use bevy::math::{Quat, Vec3};
 use serde::Deserialize;
 
-use crate::course::{Course, Layout};
+use crate::course::{Course, Food, Layout};
 
 pub const RAYS: usize = 8;
-const MAGIC: &[u8; 8] = b"EVOPLAY3";
+const MAGIC: &[u8; 7] = b"EVOPLAY";
+/// Version 3 had one level of water by column, instead of one by cell.
+const VERSIONS: &[u8] = b"34";
 
 #[derive(Debug, Deserialize)]
 pub struct Header {
@@ -79,10 +81,45 @@ pub struct Eye {
     pub rays: Vec<[f32; 3]>,
 }
 
+impl Header {
+    pub fn unit(&self) -> Unit {
+        match &self.course {
+            Some(layout) if !layout.food.is_empty() => Unit::Meals,
+            _ => Unit::Meters,
+        }
+    }
+}
+
+/// What scores count.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Unit {
+    Meters,
+    Meals,
+}
+
+impl Unit {
+    pub fn write(self, score: f32) -> String {
+        match self {
+            Unit::Meters => format!("{score:.2} m"),
+            Unit::Meals => format!("{score:.1} meals"),
+        }
+    }
+}
+
 #[derive(Debug, Deserialize)]
 pub struct Score {
-    pub distance: f32,
+    /// Meters, or meals in a meadow.
+    #[serde(alias = "distance", alias = "meals")]
+    pub value: f32,
     pub runs: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Seen {
+    /// Or nothing at all, when the ray goes as far as an eye can see.
+    Ground,
+    Water,
+    Food,
 }
 
 /// The creature at one instant.
@@ -92,8 +129,8 @@ pub struct Pose {
     pub activations: Vec<f32>,
     pub energy: f32,
     pub center: Vec3,
-    /// For each ray of each eye, how far it goes and whether it ends on water.
-    pub sights: Vec<(f32, bool)>,
+    /// For each ray of each eye, how far it goes and what it ends on.
+    pub sights: Vec<(f32, Seen)>,
 }
 
 #[derive(Debug)]
@@ -130,7 +167,7 @@ impl Replay {
         let mut start = [0; 12];
         let mut file = File::open(path).map_err(|e| ReplayError(e.to_string()))?;
         file.read_exact(&mut start).map_err(|e| ReplayError(e.to_string()))?;
-        let Some(size) = start.strip_prefix(MAGIC) else {
+        let Some((_, size)) = version(&start) else {
             return error("not a replay file");
         };
         let size = u32::from_le_bytes(size.try_into().unwrap());
@@ -140,7 +177,7 @@ impl Replay {
     }
 
     pub fn parse(bytes: &[u8]) -> Result<Self, ReplayError> {
-        let Some(rest) = bytes.strip_prefix(MAGIC) else {
+        let Some((version, rest)) = version(bytes) else {
             return error("not a replay file");
         };
         let Some((size, rest)) = rest.split_first_chunk::<4>() else {
@@ -156,12 +193,13 @@ impl Replay {
 
         let mut course = None;
         if let Some(layout) = &header.course {
-            let (cells, columns) = (layout.rows * layout.columns, layout.columns);
-            let Some((ground, rest)) = frames.split_at_checked(4 * (cells + columns)) else {
+            let cells = layout.rows * layout.columns;
+            let levels = if version == b'3' { layout.columns } else { cells };
+            let Some((ground, rest)) = frames.split_at_checked(4 * (cells + levels)) else {
                 return error("the file is cut short");
             };
             let mut heights = floats(ground);
-            let water = heights.split_off(cells);
+            let water = heights.split_off(cells).repeat(cells / levels);
             course = Some(Course { layout: layout.clone(), heights, water });
             frames = rest;
         }
@@ -212,6 +250,22 @@ impl Replay {
     pub fn distance(&self, pose: &Pose) -> f32 {
         pose.center.x - self.poses[0].center.x
     }
+
+    /// All the food of a meadow. There is none on a course.
+    pub fn food(&self) -> &[Food] {
+        self.course.as_ref().map_or(&[], |course| &course.layout.food)
+    }
+
+    /// Pieces of food eaten so far.
+    pub fn meals(&self, frame: usize) -> usize {
+        self.food().iter().filter(|food| !food.is_left(frame)).count()
+    }
+}
+
+/// The version of a replay file, and what follows.
+fn version(bytes: &[u8]) -> Option<(u8, &[u8])> {
+    let (version, rest) = bytes.strip_prefix(MAGIC)?.split_first()?;
+    VERSIONS.contains(version).then_some((*version, rest))
 }
 
 fn check(header: &Header) -> Result<(), ReplayError> {
@@ -256,7 +310,16 @@ fn read_pose(bytes: &[u8], blocks: usize, muscles: usize) -> Pose {
             .as_chunks::<{ 2 * RAYS }>()
             .0
             .iter()
-            .flat_map(|eye| (0..RAYS).map(|i| (eye[i], eye[RAYS + i] > 0.5)))
+            .flat_map(|eye| {
+                (0..RAYS).map(|i| {
+                    let seen = match eye[RAYS + i] {
+                        what if what > 1.5 => Seen::Food,
+                        what if what > 0.5 => Seen::Water,
+                        _ => Seen::Ground,
+                    };
+                    (eye[i], seen)
+                })
+            })
             .collect(),
     }
 }
@@ -273,7 +336,7 @@ pub mod tests {
         "muscles": [], "eyes": [], "score": {"distance": 1.5, "runs": 64}}"#;
 
     fn file(header: &str, frames: &[f32]) -> Vec<u8> {
-        let mut bytes = MAGIC.to_vec();
+        let mut bytes = [MAGIC, &b"3"[..]].concat();
         bytes.extend((header.len() as u32).to_le_bytes());
         bytes.extend(header.as_bytes());
         bytes.extend(frames.iter().flat_map(|v| v.to_le_bytes()));
@@ -335,14 +398,23 @@ pub mod tests {
                   \"corridor\": 4, \"block\": 10, \"kinds\": [\"flat\"]}",
         );
         let mut values = vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0, -1000.0, 0.5, -1000.0];
+        let rows = values.len();
         values.extend([0.0; 11]);
         values.extend((0..8).map(|i| i as f32)); // distances
-        values.extend([0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]); // the second ray meets water
+        values.extend([0.0, 1.0, 2.0, 0.0, 0.0, 0.0, 0.0, 0.0]); // then water, and food
         let replay = Replay::parse(&file(&header, &values)).unwrap();
         let course = replay.course.as_ref().unwrap();
-        assert_eq!((course.heights[5], course.water[1]), (6.0, 0.5));
+        assert_eq!((course.heights[5], course.water[1], course.water[4]), (6.0, 0.5, 0.5));
         let sights = &replay.frames()[0].sights;
-        assert_eq!((sights.len(), sights[1], sights[7]), (RAYS, (1.0, true), (7.0, false)));
+        let seen = [(0.0, Seen::Ground), (1.0, Seen::Water), (2.0, Seen::Food)];
+        assert_eq!((sights.len(), &sights[..3]), (RAYS, &seen[..]));
+        // The next version gives the water of every cell.
+        values.splice(rows..rows, [-1000.0, 0.7, -1000.0]);
+        let mut newer = file(&header, &values);
+        newer[MAGIC.len()] = b'4';
+        assert_eq!(Replay::parse(&newer).unwrap().course.unwrap().water[4], 0.7);
+        newer[MAGIC.len()] = b'5';
+        assert!(Replay::parse(&newer).unwrap_err().0.contains("not a replay"));
         let blind = header.replace(&rays, "[0, 0, 1]");
         assert!(Replay::parse(&file(&blind, &values)).unwrap_err().0.contains("no rays"));
     }

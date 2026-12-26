@@ -18,9 +18,10 @@ use bevy::{
 };
 
 use crate::{
+    course::Piece,
     muscle::{self, Build},
     playback::Playback,
-    replay::{Eye, Pose, RAYS, Replay, Spot},
+    replay::{Eye, Pose, RAYS, Replay, Seen, Spot},
 };
 
 pub const HORIZON: Color = Color::srgb(0.985, 0.99, 1.0);
@@ -29,6 +30,7 @@ const EDGE: Color = Color::srgba(0.45, 0.63, 0.80, 0.42);
 const BONE: Color = Color::srgb(0.02, 0.30, 0.68);
 const ON_GROUND: Color = Color::srgba(0.95, 0.60, 0.10, 0.55);
 const ON_WATER: Color = Color::srgba(0.05, 0.45, 0.95, 0.75);
+const ON_FOOD: Color = Color::srgba(0.30, 0.62, 0.05, 0.9);
 const EDGE_RADIUS: f32 = 0.0011; // m
 const SIGHT: f32 = 5.0; // m; rays that go further see nothing
 const GROUND_SIZE: f32 = 400.0;
@@ -347,17 +349,34 @@ pub fn show_pose(
                 transform.translation = pose.center.with_z(height + 0.003);
             }
             Part::Ray { index, eye, direction } => {
-                let (distance, wet) = pose.sights[*index];
+                let (distance, seen) = pose.sights[*index];
                 let direction = pose.blocks[eye.block].1 * *direction;
                 // Rays that meet nothing are not drawn: they would hide the others.
                 let radius = if distance < SIGHT { 0.0014 } else { 0.0 };
                 let start = place(eye, pose);
                 *transform = between(start, start + direction * distance, radius);
                 if let Some(mut m) = look.and_then(|(_, m)| materials.get_mut(&m.0)) {
-                    m.base_color = if wet { ON_WATER } else { ON_GROUND };
+                    m.base_color = match seen {
+                        Seen::Ground => ON_GROUND,
+                        Seen::Water => ON_WATER,
+                        Seen::Food => ON_FOOD,
+                    };
                 }
             }
         }
+    }
+}
+
+/// Food disappears as it is eaten, and comes back when the replay starts again.
+pub fn show_food(
+    replay: Res<CurrentReplay>,
+    playback: Res<Playback>,
+    mut pieces: Query<(&Piece, &mut Visibility)>,
+) {
+    let frame = playback.position as usize;
+    for (piece, mut visibility) in &mut pieces {
+        let left = replay.0.food()[piece.0].is_left(frame);
+        visibility.set_if_neq(if left { Visibility::Inherited } else { Visibility::Hidden });
     }
 }
 
