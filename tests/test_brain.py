@@ -77,6 +77,12 @@ def test_birth_does_not_change_how_a_child_reads_the_senses_it_inherits():
     assert child.obs_norm.var[3] == pytest.approx(0.01, rel=0.1)
 
 
+def test_a_creature_learns_again_what_senses_say_in_another_scenery():
+    child = inherit(trained(PARENT), PARENT, moved=True)
+    child.obs_norm.update(3 + 0.1 * torch.randn(3_000_000, 3))
+    torch.testing.assert_close(child.obs_norm.mean, torch.full((3,), 3.0), atol=0.3, rtol=0)
+
+
 def test_new_statistics_do_not_change_actions():
     model, x = trained(PARENT).model(), torch.randn(200, 3) + 1
     before = model.act(x)
