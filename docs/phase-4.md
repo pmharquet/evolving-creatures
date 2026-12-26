@@ -61,6 +61,10 @@ around, c574 learned to cover 12 m to its left.
 A weak walker does not get there. The test quadruped, from a blank brain, eats 0.05 times a life at
 best after 45 million decisions.
 
+**Children lose part of it.** With the very body of c574, its brain after 80 million decisions, and
+the 3 million decisions of a child, four trainings ended 13 to 32% below their parent. This has to be
+solved before an evolution, which counts on learning to build up from parent to child.
+
 ### Two settings
 
 Mean number of meals over 256 lives, one number for each training:
