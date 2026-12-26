@@ -12,6 +12,7 @@ import time
 from collections import Counter
 from collections.abc import Iterable
 from concurrent.futures import ProcessPoolExecutor
+from contextlib import suppress
 from dataclasses import asdict, dataclass, replace
 from itertools import batched
 from multiprocessing import get_context
@@ -50,8 +51,11 @@ class Evolution:
         archive.put("settings", chosen)
         self.archive, self.settings = archive, settings
         self.pool: ProcessPoolExecutor | None = None
+        self.births: list[tuple[float, int]] = []  # when, and how many so far
 
     def run(self, generations: int, report=print) -> None:
+        self.generations = generations
+        self.tell_progress()
         history = self.archive.get("history", [])
         for generation in range(len(history), generations + 1):
             start = time.perf_counter()
@@ -75,6 +79,22 @@ class Evolution:
             for number, (order, mutations), outcome in zip(batch, conceived, outcomes, strict=True):
                 self.welcome(number, order, mutations, outcome)
                 self.make_room()
+            self.tell_progress()
+
+    def tell_progress(self) -> None:
+        """Leave a note for the viewer: how far the run has got, and how long is left."""
+        size, now, born = self.settings.population, time.perf_counter(), self.archive.count()
+        self.births = [b for b in self.births if b[1] >= born - size] + [(now, born)]
+        (start, before), left = self.births[0], (self.generations + 1) * size - born
+        pace = (now - start) / (born - before) if born > before else None  # since a restart
+        progress = {
+            "born": born,
+            "population": size,
+            "generations": self.generations,
+            "seconds_left": None if pace is None else round(pace * max(0, left)),
+        }
+        with suppress(OSError):  # a note is not worth stopping a run
+            (self.archive.folder / "progress.json").write_text(json.dumps(progress))
 
     def rear_all(self, orders: list[Order]) -> Iterable[Outcome]:
         """Rear creatures side by side: one alone leaves the GPU idle most of the time."""
@@ -89,7 +109,7 @@ class Evolution:
     def conceive(self, number: int, generation: int) -> tuple[Order, list[str]]:
         """A random body in the first generation, then a mutated child."""
         settings, name = self.settings, f"c{number}"
-        siblings = [c.score for c in self.archive.creatures("generation = ? AND alive", generation)]
+        siblings = self.archive.creatures("generation = ? AND alive", generation)
         rng = np.random.default_rng([settings.seed, number])
         parent = self.choose_parent(rng) if generation else None
         if parent:
@@ -105,9 +125,12 @@ class Evolution:
             course=generation,
             to_beat=max((c.score for c in self.archive.population()), default=0.0),
             kinds=settings.ground,
-            # The viewer shows the best of each generation as soon as it is born.
+            # The viewer shows the best of each species in each generation, as soon as it is born.
             film=self.archive.replay_path(name),
-            film_above=max(siblings, default=float("-inf")),
+            film_above=max(
+                (c.score for c in siblings if species(c.genome) == species(genome)),
+                default=float("-inf"),
+            ),
         )
         if parent and settings.inherit:
             order = replace(
@@ -162,6 +185,12 @@ class Evolution:
             "mass": round(statistics.mean(c.genome.mass for c in population), 1),
             "rejected": dict(Counter(reasons)),
         }
+
+
+def species(genome: Genome) -> frozenset[str]:
+    """Creatures that inherited the same blocks are of one species: gaining or losing a block
+    starts another. This only tells the viewer what to show; evolution never looks at it."""
+    return frozenset(block.id for block in genome.blocks)
 
 
 def _muscles(genome: Genome) -> set[str]:

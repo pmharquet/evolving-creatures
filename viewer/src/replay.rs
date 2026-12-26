@@ -48,6 +48,7 @@ pub struct Genome {
 /// It lies along its own x axis, from its joint.
 #[derive(Debug, Deserialize)]
 pub struct Block {
+    pub id: String,
     pub size: [f32; 3],
 }
 
@@ -280,8 +281,9 @@ pub mod tests {
     }
 
     /// A replay file of one frame.
-    pub fn bytes_of(id: &str, generation: u32, score: f32) -> Vec<u8> {
+    pub fn bytes_of(id: &str, generation: u32, score: f32, block: &str) -> Vec<u8> {
         let header = HEADER
+            .replace("\"id\": \"a\"", &format!("\"id\": \"{block}\""))
             .replace("\"id\": \"t\"", &format!("\"id\": \"{id}\""))
             .replace("\"generation\": 2", &format!("\"generation\": {generation}"))
             .replace("1.5", &score.to_string());

@@ -65,7 +65,8 @@ A child can become a parent as soon as it has joined, so a creature alive after 
 18 ancestors (median). A score that beats all living creatures is only trusted once physics five
 times finer confirms it; none was rejected. Every creature ever born stays in `archive.db`.
 
-Species are not used to select anything. They will be looked for afterwards.
+Species are not used to select anything. The viewer only tells them apart to show them; see
+[phase 2](phase-2.md#following-an-evolution).
 
 ## What made learning work
 

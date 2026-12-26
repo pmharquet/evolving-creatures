@@ -63,6 +63,7 @@ cargo test --manifest-path viewer/Cargo.toml
 | C | Show or hide the center of mass |
 | V | Show or hide what eyes see |
 | PgUp, PgDn | Best creature of the next or previous generation |
+| S | Best creature of the next species, in the same generation |
 | L | Back to the newest one, live |
 | Drag, wheel | Turn around, zoom |
 
