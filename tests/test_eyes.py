@@ -1,8 +1,9 @@
 import mujoco
 import numpy as np
+import pytest
 import torch
 
-from evolving_creatures.eyes import RANGE, GroundRays
+from evolving_creatures.eyes import FAN, RANGE, RAYS, GroundRays
 
 
 def test_rays_match_mujoco():
@@ -30,10 +31,10 @@ def test_rays_match_mujoco():
         expected.append(hit if 0 <= hit < 3.0 else np.nan)
     expected = np.array(expected)
 
-    ground = GroundRays(torch.tensor(heights * top, dtype=torch.float32), half)
-    got = ground.cast(
-        torch.tensor(origins, dtype=torch.float32), torch.tensor(rays, dtype=torch.float32)
-    ).numpy()
+    field = torch.tensor(heights * top, dtype=torch.float32)[None]
+    ground = GroundRays(field, 2 * half / (cells - 1), (-half, -half))
+    got, _ = ground.cast(_batch(origins), _batch(rays))
+    got = got[0].numpy()
 
     seen = ~np.isnan(expected)
     error = np.abs(got[seen] - expected[seen])
@@ -42,7 +43,42 @@ def test_rays_match_mujoco():
     assert np.quantile(error, 0.95) < 0.05
 
 
-def test_ray_to_the_sky_reports_the_range():
-    ground = GroundRays(torch.zeros(11, 11), 5.0)
-    up = ground.cast(torch.tensor([[0.0, 0.0, 1.0]]), torch.tensor([[0.0, 0.0, 1.0]]))
-    assert up.item() == RANGE
+def _batch(vectors) -> torch.Tensor:
+    return torch.tensor(np.array(vectors), dtype=torch.float32)[None]
+
+
+def test_rays_tell_water_from_ground_and_stop_at_walls():
+    """Flat ground at 0, and from x = 2 m on a pool 1 m deep whose surface is at -0.2."""
+    heights, water = torch.zeros(1, 41, 101), torch.full((1, 41, 101), -1e6)
+    heights[:, :, 21:], water[:, :, 21:] = -1.0, -0.2
+    ground = GroundRays(heights, 0.1, (0.0, -2.0), water, wall=1.5)
+    down, side, up = (0, 0, -1), (0, 1, 0), (0, 0, 1)
+    origins = [(1, 0, 0.5), (3, 0, 0.5), (3, 0, -0.5), (1, 0, 0.5), (1, 0, 0.5)]
+    distance, wet = ground.cast(_batch(origins), _batch([down, down, down, side, up]))
+    np.testing.assert_allclose(distance[0], [0.5, 0.7, 0.5, 1.5, RANGE], atol=1e-3)
+    assert wet[0].tolist() == [0, 1, 0, 0, 0]
+
+
+def test_eyes_tell_where_food_is_unless_the_ground_hides_it():
+    """Flat ground at 0, with a wall 1 m high between x = -2 and x = -1.5 m."""
+    heights = torch.zeros(1, 81, 81)
+    heights[:, :, 20:25] = 1.0
+    ground = GroundRays(heights, 0.1, (-4.0, -4.0))
+    turns = np.radians(np.linspace(-FAN / 2, FAN / 2, RAYS))
+    fan = np.column_stack([np.cos(turns), np.sin(turns), 0 * turns])
+    lane = torch.zeros(1, dtype=torch.int32)
+
+    def spot(places, side=1, eaten=()):
+        gone = torch.zeros(1, len(places), dtype=torch.int32)
+        gone[0, list(eaten)] = 1
+        rays = torch.tensor(fan * [side, 1, 1], dtype=torch.float32)[None, None]
+        return ground.spot(_batch([(0, 0, 0.3)]), rays, lane, _batch(places), gone)[0, 0].numpy()
+
+    ahead, left, behind = (2.0, 0.15, 0.3), (1.0, 0.9, 0.1), (-3.0, 0.15, 0.1)
+    seen = spot([ahead, left, behind])
+    assert np.flatnonzero(seen).tolist() == [4, 7]
+    assert seen[4] == pytest.approx(1 - 2 / RANGE, abs=0.01)
+    assert np.flatnonzero(spot([ahead, left], eaten=[1])).tolist() == [4]
+    assert not spot([(1.0, 0.1, 2.5), (RANGE + 0.5, 0.0, 0.3)]).any()  # too high, too far
+    assert not spot([behind], side=-1).any()  # behind the wall
+    assert spot([(-1.0, 0.15, 0.1)], side=-1).any()  # in front of it

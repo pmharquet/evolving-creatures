@@ -1,6 +1,6 @@
 """Train blank brains for one creature and score them.
 
-uv run python -m evolving_creatures.train creatures/ancestor.json --seeds 0 1 2
+uv run python -m evolving_creatures.train creatures/quadruped.json --seeds 0 1 2
 """
 
 import argparse
@@ -8,11 +8,10 @@ import json
 import time
 from pathlib import Path
 
-import torch
 import warp as wp
 
 from .genome import Genome
-from .recording import make_replay
+from .life import save_typical
 from .replay import replay
 from .training import EVALUATION_SEED, evaluate, live
 
@@ -37,8 +36,8 @@ def main() -> None:
         result = {
             "creature": genome.id,
             "seed": seed,
-            "distance": round(score.distance, 2),
-            "worst_tenth": round(score.distances.quantile(0.1).item(), 2),
+            "distance": round(score.value, 2),
+            "worst_tenth": round(score.results.quantile(0.1).item(), 2),
             "forward_share": round(score.forward_share, 3),
             "steady_share": round(score.steady_share, 3),
             "seconds_lived": round(score.lengths.float().mean().item() * 0.02, 1),
@@ -48,11 +47,8 @@ def main() -> None:
         }
         folder = args.output / f"{genome.id}-{seed}"
         folder.mkdir(parents=True, exist_ok=True)
-        torch.save(brain.state_dict(), folder / "brain.pt")
-        run = score.median_run
-        frames = score.frames[: score.lengths[run], run].cpu().numpy()
-        shown = {"distance": score.distance, "runs": len(score.distances)}
-        make_replay(genome, frames, EVALUATION_SEED, shown).save(folder / "median.replay")
+        brain.save(folder / "brain.pt")
+        save_typical(genome, score, EVALUATION_SEED, folder / "median.replay")
         (folder / "genome.json").write_text(genome.to_json(), encoding="utf-8")
         # Plain MuJoCo with a five times finer step: a gait that only works in the
         # training physics would fall apart here.

@@ -1,0 +1,133 @@
+# Phase 4: sceneries and senses
+
+**Criterion not met yet.** It asks for three lasting species with different strategies, all
+sceneries taken together. The sceneries and the senses are ready; evolution has run in one so
+far, the flat corridor of [phase 3](phase-3.md).
+
+One run evolves in one scenery. To get other animals, change the scenery.
+
+## Sceneries
+
+A course is a 4 m wide corridor of 10 m blocks, drawn from a seed. Each block starts with 2 m of
+flat landing, then holds one of the kinds of ground given to `--ground`. It gets harder until the
+third block, since few creatures leave the first:
+
+| Kind | Easiest | Hardest |
+| :--- | :--- | :--- |
+| `flat` | full grip | one fifth of the grip |
+| `rough` | bumps of 2 cm | bumps of 20 cm |
+| `up`, `down` | 3 degrees | 25 degrees |
+| `steps` | 2 cm | 20 cm |
+| `pool` | 3 m wide, 15 cm deep | 7.5 m wide, 1 m deep |
+
+Every training world runs its own course. A creature is scored on 64 courses it has never seen,
+the same ones for its whole generation.
+
+**Water** is not a fluid simulation: each piece of a block gets buoyancy and drag. Flesh weighs as
+much as the water it displaces, so a body neither floats nor sinks. Nothing is a fin: a flat block
+pushes water with its wide faces and slips along the others.
+
+## A meadow, where food replaces distance
+
+A corridor rewards one thing, going ahead. The meadow (`--ground meadow`) is round, 8 m in radius,
+and its score is the number of meals in 60 s. Three places hold 12 pieces of food each:
+
+| Place | Food | What it asks for |
+| :--- | :--- | :--- |
+| Plain | at least 1 m apart | walking far |
+| Hill, 10 to 25 degrees | close together on the top | climbing |
+| Pond, 0.3 to 1 m deep | close together, halfway down | going under water |
+
+Creatures are born in the middle, half full, facing anywhere. Any block that touches food eats it.
+A meal gives 1,000 J to all, so it lasts longer in a light body. Eyes tell on which side the food
+is, and how close, unless the ground hides it. Training also pays each meter gained towards the
+nearest food; the score does not.
+
+![The same creature in the pond and on the hill of two meadows](meadow.jpg)
+
+The champion of the second evolution of [phase 3](phase-3.md), after learning in the meadow. Green
+rays end on food.
+
+**No evolution has run in the meadow yet.** What follows comes from two champions of the corridor,
+c574 and c577, which learned there from the brain they had. Before that, c574 ate 0.2 times a life.
+
+### Learning to eat takes long
+
+A child learns for 3 million decisions. c574 only starts heading for food after 20 to 30 million,
+and keeps improving until 80 million, the longest try: 89% of its lives then find food, against 17%
+before. Its meals hold with physics five times finer. Bodies are not what stops them: with no food
+around, c574 learned to cover 12 m to its left.
+
+A weak walker does not get there. The test quadruped, from a blank brain, eats 0.05 times a life at
+best after 45 million decisions.
+
+**Children lose part of it.** With the very body of c574, its brain after 80 million decisions, and
+the 3 million decisions of a child, four trainings ended 13 to 32% below their parent. This has to be
+solved before an evolution, which counts on learning to build up from parent to child.
+
+### Two settings
+
+Mean number of meals over 256 lives, one number for each training:
+
+| Creature, decisions | Looking 2 s ahead | 7 s ahead | 7 s ahead, food in front first |
+| :--- | ---: | ---: | ---: |
+| c574, 40 million | 1.1 and 0.9 | 1.6 and 2.0 | 1.7 and 1.8 |
+| c577, 40 million | 1.0 | 1.4 and 1.5 | 1.0 and 1.2 |
+| c574, 80 million | 1.1 | 2.7 and 4.0 | 3.4 and 2.6 |
+
+- **Looking 7 s ahead helps.** The corridor pays at every step, so learning looks 2 s ahead there.
+  In the meadow, creatures trained that way stop for good halfway through their life: 73 to 97% no
+  longer move at the end, against 26 to 71%.
+- **Food in front first does not.** In training, newborns first face the nearest food, then look
+  further away from it as more of them eat. With or without it, scores are alike for c574, and lower
+  for c577.
+
+Why so many still stop before the end is not known.
+
+## Senses
+
+| Sense | What it tells | On screen |
+| :--- | :--- | :--- |
+| Eye | 8 rays over 90 degrees, up to 5 m: distance, water or not, food | an eye |
+| Balance | which way is up, which way is ahead, rotation, acceleration | listed |
+| Touch | how hard its block is pressed | listed |
+
+A creature also feels its own body: joints, muscles, energy left. A sense belongs to a block, and
+evolution adds, removes or moves it like any other part.
+
+Balance works a little like the inner compass of migrating birds: with "up" alone, a creature
+cannot tell that it is turning in circles. We measured no clear gain from it alone.
+
+## Honest contacts
+
+MuJoCo Warp's contacts between a heightfield and a body are tilted wherever the body lies across
+a cell edge, even on level ground: a gait learned on a plane lost two thirds of its speed there.
+`contacts.py` replaces them. Corners of a block sink into the ground, or ridges of the ground
+sink into the block.
+
+- On level relief, contacts are those of the plane.
+- On bumps, steps and slopes, compared with an exact but slow search: none of 105 contacts missed,
+  none invented, and 95% of depths within 0.5 mm.
+- Speed: 0.6 to 0.8 million decisions per second with 2,048 worlds, against 0.7 to 1.2 on a plane.
+
+## Try another scenery
+
+```sh
+uv run python -m evolving_creatures.evolution runs/hills --ground rough up down
+uv run python -m evolving_creatures.evolution runs/lakes --ground pool
+uv run python -m evolving_creatures.evolution runs/meadow --ground meadow
+```
+
+## Sources
+
+What this phase takes from published work:
+
+- Surroundings that shape bodies: Miras, Ferrante and Eiben, *Environmental influences on evolvable
+  robots*, 2020, [doi:10.1371/journal.pone.0233848](https://doi.org/10.1371/journal.pone.0233848).
+- Creatures that live on several pieces of food, first placed in an easy way, then more and more at
+  random: Chaumont and Adami, *Evolution of sustained foraging in 3D environments with physics*,
+  2011, [arXiv:1112.5116](https://arxiv.org/abs/1112.5116). They make it harder from one generation
+  to the next; here it gets harder during a life.
+- Paying progress towards a goal, not only the goal: Ng, Harada and Russell, *Policy invariance
+  under reward transformations*, 1999,
+  [ICML](https://people.eecs.berkeley.edu/~pabbeel/cs287-fa09/readings/NgHaradaRussell-shaping-ICML1999.pdf).

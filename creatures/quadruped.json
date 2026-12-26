@@ -1,0 +1,211 @@
+{
+  "id": "quadruped",
+  "blocks": [
+    {
+      "id": "trunk",
+      "size": [
+        0.45,
+        0.2,
+        0.1
+      ],
+      "parent": null,
+      "joint": null
+    },
+    {
+      "id": "front-left",
+      "size": [
+        0.25,
+        0.06,
+        0.06
+      ],
+      "parent": "trunk",
+      "joint": {
+        "at": [
+          0.8,
+          0.8,
+          -1
+        ],
+        "direction": [
+          0,
+          0,
+          -1
+        ],
+        "axis": [
+          0,
+          1,
+          0
+        ],
+        "roll": 0.0,
+        "min": -45,
+        "max": 45,
+        "spring": 3.71
+      }
+    },
+    {
+      "id": "front-right",
+      "size": [
+        0.25,
+        0.06,
+        0.06
+      ],
+      "parent": "trunk",
+      "joint": {
+        "at": [
+          0.8,
+          -0.8,
+          -1
+        ],
+        "direction": [
+          0,
+          0,
+          -1
+        ],
+        "axis": [
+          0,
+          1,
+          0
+        ],
+        "roll": 0.0,
+        "min": -45,
+        "max": 45,
+        "spring": 3.71
+      }
+    },
+    {
+      "id": "back-left",
+      "size": [
+        0.25,
+        0.06,
+        0.06
+      ],
+      "parent": "trunk",
+      "joint": {
+        "at": [
+          -0.8,
+          0.8,
+          -1
+        ],
+        "direction": [
+          0,
+          0,
+          -1
+        ],
+        "axis": [
+          0,
+          1,
+          0
+        ],
+        "roll": 0.0,
+        "min": -45,
+        "max": 45,
+        "spring": 3.71
+      }
+    },
+    {
+      "id": "back-right",
+      "size": [
+        0.25,
+        0.06,
+        0.06
+      ],
+      "parent": "trunk",
+      "joint": {
+        "at": [
+          -0.8,
+          -0.8,
+          -1
+        ],
+        "direction": [
+          0,
+          0,
+          -1
+        ],
+        "axis": [
+          0,
+          1,
+          0
+        ],
+        "roll": 0.0,
+        "min": -45,
+        "max": 45,
+        "spring": 3.71
+      }
+    }
+  ],
+  "muscles": [
+    {
+      "id": "front-left-a",
+      "block": "front-left",
+      "start": 0.3,
+      "end": 0.6,
+      "side": 90,
+      "force": 1329
+    },
+    {
+      "id": "front-left-b",
+      "block": "front-left",
+      "start": 0.3,
+      "end": 0.6,
+      "side": -90,
+      "force": 1329
+    },
+    {
+      "id": "front-right-a",
+      "block": "front-right",
+      "start": 0.3,
+      "end": 0.6,
+      "side": 90,
+      "force": 1329
+    },
+    {
+      "id": "front-right-b",
+      "block": "front-right",
+      "start": 0.3,
+      "end": 0.6,
+      "side": -90,
+      "force": 1329
+    },
+    {
+      "id": "back-left-a",
+      "block": "back-left",
+      "start": 0.3,
+      "end": 0.6,
+      "side": 90,
+      "force": 1329
+    },
+    {
+      "id": "back-left-b",
+      "block": "back-left",
+      "start": 0.3,
+      "end": 0.6,
+      "side": -90,
+      "force": 1329
+    },
+    {
+      "id": "back-right-a",
+      "block": "back-right",
+      "start": 0.3,
+      "end": 0.6,
+      "side": 90,
+      "force": 1329
+    },
+    {
+      "id": "back-right-b",
+      "block": "back-right",
+      "start": 0.3,
+      "end": 0.6,
+      "side": -90,
+      "force": 1329
+    }
+  ],
+  "senses": [
+    {
+      "id": "balance",
+      "block": "trunk",
+      "type": "balance"
+    }
+  ],
+  "parent": null,
+  "generation": 0,
+  "heading": 0.0
+}

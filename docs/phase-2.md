@@ -1,50 +1,105 @@
 # Phase 2: the viewer
 
 **Criterion met.** What the viewer draws is what was simulated. Over a full 60 s run, 3,000
-frames, every segment is within 0.06 micrometers and 0.00002 degrees of the recorded state:
+frames, every block is within 0.06 micrometers and 0.00002 degrees of the recorded state:
 the rounding of 32-bit numbers, nothing more. The distance on screen at the end is the score.
 
-![The ancestor in the viewer](viewer.jpg)
+![A creature in the viewer](viewer.jpg)
 
 ## How the match is checked
 
 `tests/test_viewer.py` simulates a creature, saves a replay, and asks the viewer where its
 parts end up. The viewer answers through the same systems and transform tree as its window.
-The answer is compared with positions read directly from the simulator: segments, both ends of
-every muscle, center of mass.
+The answer is compared with positions read directly from the simulator: blocks, the four points
+each muscle goes through, center of mass.
 
-Two bodies are tested. The second has branches, tilted joints and organs listed out of order.
-It caught a bug the ancestor could not show: MuJoCo lists segments depth first, so two limbs
+Two bodies are tested. The second has branches, tilted joints and parts listed out of order.
+It caught a bug a simple chain could not show: MuJoCo lists bodies depth first, so two limbs
 were swapped.
 
 ## Replay files
 
-One run per file, 229 KB for 60 s of the ancestor. A JSON header holds the genome, the course
-seed, the score and where each organ sits. Then comes one block of 32-bit numbers per frame:
-segment positions and orientations, muscle activations, energy, center of mass. The exact
-layout is described in `recording.py`.
+One run per file. A JSON header holds the genome, the course seed, the score, and where bones,
+muscles and eyes sit in their blocks. The heights and the water of the course follow. Then comes
+one group of 32-bit numbers per frame: positions and orientations of the blocks, muscle
+activations, energy, center of mass, what eyes see. The exact layout is described in
+`recording.py`.
 
 - **50 frames per second, not 60.** The creature decides 50 times per second. Saving at that
   rate keeps every frame a state that really happened; 60 would mean inventing frames in
   between. The viewer blends neighbors for a smooth picture, and shows recorded frames
   untouched when paused.
-- **The viewer knows nothing about physics.** Organ positions are computed once by Python, so
+- **The viewer knows nothing about physics.** Bones and muscle paths are computed once by Python, so
   a change in how bodies are built never needs a change in Rust.
 
 Training writes the median run of the 64, the one whose distance is the score, to
 `runs/<creature>-<seed>/median.replay`.
 
+## Following an evolution
+
+Open the viewer without a file and it follows the newest run by itself, whether evolution is still
+running or not. It looks at the run's folder every second:
+
+- The panel on the right tells how far the run has got: the generation, how many creatures are
+  born in it, and how long is left. After 10 minutes without a birth, it says that the run has
+  stopped.
+- Below, it lists the best creature of each generation. The newest one is on stage, and under its
+  line come the species of that generation, each with its best creature.
+- A creature is filmed as soon as it does better than all others of its species in its generation,
+  so there is no need to wait for the end of a generation. The best of all takes the stage at once.
+- Clicking a line stays on its creature, and so do `PgUp` and `PgDn` for generations and `S` for
+  species. From then on, nothing changes by itself: if a better creature of the same species is
+  born, its line shows it, and another click brings it on stage. Changing generation keeps the
+  species where it exists. `L` or the **Live** button follows the newest again. Pausing keeps the
+  creature on stage too.
+- When another run starts, the viewer moves to it.
+
+Creatures that inherited the same blocks are of one **species**. Gaining or losing a block starts
+another; a change of size, of joint or of muscles does not. Species are numbered in the order they
+appeared, and keep their number for the whole run. This is only for the eye: evolution does not look
+at species. In the two runs measured, there were 12 to 24 of them per generation after the founders.
+Two other definitions were tried: by first ancestor, all creatures soon were of one species or two;
+with muscles as well, almost every other creature had its own.
+
+Nothing tells the viewer what to show: it reads the headers of the replays, which hold the genome
+and the score, `progress.json`, which evolution writes in the run's folder after each birth, and the
+archive of the run for the family tree.
+
+## The family tree
+
+`T`, or the **Tree** button, shows every creature ever born in the run, from left to right in order
+of birth. It works on finished runs, and grows after each birth on live ones.
+
+![The family tree of 576 creatures](tree.jpg)
+
+- A line goes from each creature to its children. The line of the best creature of the run is on top,
+  and the founders who never had a child are at the bottom.
+- The further a creature goes, the darker and larger its dot. A ring marks one that gained or lost a
+  block.
+- In red, the creature on stage and all its ancestors, or those of the creature under the pointer,
+  whose score, body and mutations are then told.
+- A click puts a creature on stage. Only the best of each species in each generation are filmed; the
+  others say "Not filmed".
+- The wheel zooms, dragging moves the tree, `T` or `Esc` closes it.
+
+The viewer reads the tree from `archive.db`, where evolution already stores each birth, so nothing
+more has to be saved. It opens the file for reading only, and never makes evolution wait for more
+than a moment.
+
 ## What it shows
 
-- Gray checkerboard with 50 cm squares, pale horizon, soft shadows.
-- Translucent flesh over blue bones. Muscles go from blue at rest to red at full effort.
-- Brain in pink, reserve in yellow, any other organ as a green ball until its phase gives it a
-  shape.
-- A black dot at the center of mass, and a ring on the ground right below it.
-- Score, weight, distance, speed over the last second, energy left, list of organs.
+- Gray tiles of 50 cm, white sky, sharp shadows of bones and muscles only.
+- Pale see-through blocks with fine edges, blue bones inside.
+- Muscles that hug the bones, each in one curved piece: a red belly that thins out into a pale
+  tendon at both ends. When a muscle pulls, its belly brightens; as it gets shorter, it gets
+  thicker, and its tendons keep their length. The curve rounds off the four points of the
+  simulated cable, and keeps its two ends and the middle of its passage beside the joint.
+- Eyes, sunk in their block. Their rays are hidden until asked for, orange on the ground and blue
+  on water. Balance and touch cannot be seen, so the panel lists them.
+- On demand, a black dot at the center of mass and a ring on the ground right below it.
+- Score, weight, distance, speed over the last second, energy left, parts of the body. Dots show
+  how hard each muscle pulls.
 
 ## Left for later phases
 
-Lineages side by side, the evolutionary tree and opening a creature with a click need an
-archive to read, which phase 5 creates. Eye rays, floats and uneven ground come with phases 3
-and 4.
+Showing several creatures or several lineages side by side belongs to phase 5.
