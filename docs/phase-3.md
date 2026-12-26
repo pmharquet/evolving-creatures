@@ -139,6 +139,24 @@ Distances are medians. A blank brain trains for 6 million decisions, an inherite
 Inheritance is what makes scores climb, as long as muscles stay the same. Once they change, it is
 no better than starting again, which is why these children live both lives.
 
+**A flaw found later**, which every run above had. A brain reads each sense relative to what it
+usually says. A child soon forgot its parent's habits and took its own, from thousands of births at
+once, whose jolts make some senses vary 13 times more than usual. That alone, without learning
+anything, changed all it did: after one update, c577 went from 14.5 m to 7.3 m, and needed a third
+of its life to recover. Inherited senses now keep the habits of the first creature that had them;
+only new senses learn theirs.
+
+Mutated children of c571, c574 and c577, each reared both ways, scored on 256 lives:
+
+| Children | At birth | Before | Now | Better now |
+| :--- | ---: | ---: | ---: | ---: |
+| Same muscles, 17 | 11.7 m | 11.8 m | 11.7 m | 10 of 17 |
+| Muscles changed, 19 | 6.3 m | 6.9 m | 8.0 m | 12 of 19 |
+
+The gain is mostly on children whose muscles changed, and could still be luck (1.2 m, give or take
+0.8). In a [meadow](phase-4.md), where learning takes longer, it is clearer. The first table was not
+measured again.
+
 ## Why bodies keep their shape
 
 How far children go, compared with their parent, when that parent covers more than 3 m:
