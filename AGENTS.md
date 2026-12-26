@@ -27,6 +27,7 @@ How UI text and docs read. Write the English source.
 - Keep bodies to blocks, bones, muscles and three senses (eye, balance, touch); any other kind of part needs the user's agreement first. Why: organs piled up until the user no longer saw their project in it. (#6)
 - Evolve in one scenery per run, without islands or species quotas; change the scenery to get other animals. Why: the user wants an environment and rules, then to see what comes out. (#6)
 - Look at a render next to the reference picture before showing it: pale blocks, blue bones, red muscles along the bones. Why: the user found earlier renders careless and parts placed at random. (#6)
+- Let the viewer find what to show in the run itself, never prepare a selection for it. Why: the user wants to follow an evolution live, without anyone redefining what is on screen. (#7)
 
 ## Simulation and measurements
 

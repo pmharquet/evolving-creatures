@@ -1,12 +1,14 @@
-//! Plays back one recorded run of a creature.
+//! Shows recorded runs of creatures.
 //!
-//!     viewer [FILE]                      the newest replay under runs/ by default
+//!     viewer [FOLDER]                    follows the newest evolution under runs/, live
+//!     viewer FILE                        plays one replay
 //!     viewer FILE --screenshot OUT.png [--frame N]
 //!     viewer FILE --poses OUT.bin        what the viewer would draw, frame by frame
 
 mod check;
 mod course;
 mod hud;
+mod live;
 mod playback;
 mod replay;
 mod scene;
@@ -15,9 +17,12 @@ use std::{
     fs,
     path::{Path, PathBuf},
     process::ExitCode,
+    thread,
+    time::Duration,
 };
 
 use bevy::{
+    ecs::{schedule::ScheduleConfigs, system::ScheduleSystem},
     prelude::*,
     render::{
         RenderPlugin,
@@ -27,14 +32,15 @@ use bevy::{
 };
 
 use crate::{
+    live::Watch,
     playback::Playback,
     replay::Replay,
-    scene::{CurrentReplay, Orbiting, Shown},
+    scene::{CurrentReplay, Marks, Orbiting, Shown},
 };
 
 #[derive(Default)]
 struct Options {
-    file: Option<PathBuf>,
+    path: Option<PathBuf>,
     screenshot: Option<PathBuf>,
     poses: Option<PathBuf>,
     frame: usize,
@@ -50,44 +56,72 @@ fn options() -> Result<Options, String> {
             "--poses" => options.poses = Some(value()?.into()),
             "--frame" => options.frame = value()?.parse().map_err(|_| "--frame needs a number")?,
             _ if arg.starts_with('-') => return Err(format!("unknown option {arg}")),
-            _ => options.file = Some(arg.into()),
+            _ => options.path = Some(arg.into()),
         }
     }
     Ok(options)
 }
 
-/// The most recently written replay in `folder` or one of its folders.
-fn newest(folder: &Path) -> Option<PathBuf> {
-    let mut found = Vec::new();
-    let mut folders = vec![folder.to_path_buf()];
-    while let Some(folder) = folders.pop() {
-        for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                folders.push(path);
-            } else if path.extension().is_some_and(|e| e == "replay") {
-                found.push((entry.metadata().and_then(|m| m.modified()).ok(), path));
-            }
+/// Waits for the first creature of an evolution that has just started.
+fn watch(root: &Path) -> (Watch, Replay) {
+    let mut told = false;
+    loop {
+        if let Some(mut watch) = Watch::new(root)
+            && let Some(replay) = watch.first()
+        {
+            return (watch, replay);
         }
+        if !told {
+            println!("waiting for a first creature under {}", root.display());
+            told = true;
+        }
+        thread::sleep(Duration::from_secs(1));
     }
-    found.into_iter().max().map(|(_, path)| path)
+}
+
+/// Everything that happens at each picture, in order.
+fn systems() -> ScheduleConfigs<ScheduleSystem> {
+    (
+        hud::keyboard,
+        hud::mouse,
+        live::follow,
+        (scene::clear, scene::spawn_ground, scene::spawn_creature, hud::spawn_card)
+            .chain()
+            .run_if(resource_changed::<CurrentReplay>),
+        hud::list_generations,
+        tick,
+        scene::show_pose,
+        scene::show_marks,
+        scene::move_camera,
+        hud::update,
+    )
+        .chain()
 }
 
 fn run() -> Result<(), String> {
     let options = options()?;
-    let file = options
-        .file
-        .or_else(|| ["runs", "../runs"].iter().find_map(|folder| newest(Path::new(folder))))
-        .ok_or("no replay under runs/: train a creature first, or give a file")?;
-    let replay = Replay::load(&file).map_err(|e| e.to_string())?;
+    let path = options
+        .path
+        .or_else(|| ["runs", "../runs"].map(PathBuf::from).into_iter().find(|p| p.is_dir()))
+        .ok_or("no runs/ folder here: start an evolution first, or give a file")?;
+    let (watched, replay) = if path.is_dir() {
+        let (watch, replay) = watch(&path);
+        (Some(watch), replay)
+    } else {
+        (None, Replay::load(&path).map_err(|e| e.to_string())?)
+    };
     if let Some(output) = options.poses {
         return fs::write(&output, check::drawn_poses(replay))
             .map_err(|e| format!("cannot write {}: {e}", output.display()));
     }
 
     let mut playback = Playback::new(replay.last_frame(), replay.header.frame_rate);
-    let title = format!("{} - evolving creatures", replay.header.genome.id);
+    playback.repeat = watched.is_some();
+    let title = live::title(&replay);
     let mut app = App::new();
+    if let Some(watch) = watched {
+        app.insert_resource(watch);
+    }
     let taking_picture = options.screenshot.is_some();
     if let Some(path) = options.screenshot {
         playback.step(options.frame as f64);
@@ -104,12 +138,9 @@ fn run() -> Result<(), String> {
     .insert_resource(CurrentReplay(replay))
     .insert_resource(playback)
     .init_resource::<Orbiting>()
-    .add_systems(Startup, (scene::spawn_surroundings, scene::spawn_creature, hud::spawn))
-    .add_systems(
-        Update,
-        (hud::keyboard, hud::mouse, tick, scene::show_pose, scene::move_camera, hud::update)
-            .chain(),
-    )
+    .init_resource::<Marks>()
+    .add_systems(Startup, (scene::spawn_surroundings, hud::spawn_bar))
+    .add_systems(Update, systems())
     .run();
     Ok(())
 }

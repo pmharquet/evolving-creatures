@@ -77,7 +77,11 @@ class Replay:
         header = json.dumps(self.header).encode()
         ground = [] if self.heights is None else [self.heights, self.water]
         blocks = [part.astype("<f4").tobytes() for part in (*ground, self.frames)]
-        Path(path).write_bytes(b"".join([MAGIC, struct.pack("<I", len(header)), header, *blocks]))
+        # The viewer watches the folder: a file must never be there half written.
+        path = Path(path)
+        part = path.with_name(path.name + ".part")
+        part.write_bytes(b"".join([MAGIC, struct.pack("<I", len(header)), header, *blocks]))
+        part.replace(path)
 
     @classmethod
     def load(cls, path: str | Path) -> "Replay":

@@ -48,6 +48,10 @@ def test_a_run_can_be_interrupted_and_resumed(tmp_path, monkeypatch):
             if creature.alive:
                 assert Brain.load(archive.brain_path(creature.id)).wiring.outputs
         assert len(archive.population()) <= TINY.population
+        for generation in (0, 1):  # the first one born, then any that did better
+            scores = {c.id: c.score for c in creatures if c.genome.generation == generation}
+            filmed = [s for c, s in scores.items() if archive.replay_path(c).exists()]
+            assert max(scores.values()) in filmed and next(iter(scores.values())) in filmed
         best = history[-1]
         shown = Replay.load(archive.replay_path(best["champion"]))
         assert set(shown.header["course"]["kinds"]) == {"steps"}

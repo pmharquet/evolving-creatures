@@ -2,7 +2,12 @@
 //!
 //! Everything stays in the simulator's axes: x forward, y left, z up.
 
-use std::{fmt, fs, path::Path};
+use std::{
+    fmt,
+    fs::{self, File},
+    io::Read,
+    path::Path,
+};
 
 use bevy::math::{Quat, Vec3};
 use serde::Deserialize;
@@ -117,6 +122,20 @@ impl Replay {
         let bytes = fs::read(path)
             .map_err(|e| ReplayError(format!("cannot read {}: {e}", path.display())))?;
         Self::parse(&bytes).map_err(|e| ReplayError(format!("{}: {e}", path.display())))
+    }
+
+    /// Who was filmed and how far it went, without reading the whole run.
+    pub fn header(path: &Path) -> Result<Header, ReplayError> {
+        let mut start = [0; 12];
+        let mut file = File::open(path).map_err(|e| ReplayError(e.to_string()))?;
+        file.read_exact(&mut start).map_err(|e| ReplayError(e.to_string()))?;
+        let Some(size) = start.strip_prefix(MAGIC) else {
+            return error("not a replay file");
+        };
+        let size = u32::from_le_bytes(size.try_into().unwrap());
+        let mut json = Vec::new();
+        file.take(size.into()).read_to_end(&mut json).map_err(|e| ReplayError(e.to_string()))?;
+        serde_json::from_slice(&json).map_err(|e| ReplayError(format!("bad header: {e}")))
     }
 
     pub fn parse(bytes: &[u8]) -> Result<Self, ReplayError> {
@@ -258,6 +277,15 @@ pub mod tests {
         bytes.extend(header.as_bytes());
         bytes.extend(frames.iter().flat_map(|v| v.to_le_bytes()));
         bytes
+    }
+
+    /// A replay file of one frame.
+    pub fn bytes_of(id: &str, generation: u32, score: f32) -> Vec<u8> {
+        let header = HEADER
+            .replace("\"id\": \"t\"", &format!("\"id\": \"{id}\""))
+            .replace("\"generation\": 2", &format!("\"generation\": {generation}"))
+            .replace("1.5", &score.to_string());
+        file(&header, &[0.0, 0.0, 0.1, 1.0, 0.0, 0.0, 0.0, 900.0, 0.2, 0.0, 0.1])
     }
 
     /// Two frames: the block moves 1 m forward and turns a quarter turn left.

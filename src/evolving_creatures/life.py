@@ -32,6 +32,8 @@ class Order:
     to_beat: float = float("inf")  # best score of its living rivals
     kinds: tuple[str, ...] = ()  # blocks of the courses; none for endless flat ground
     afresh: int = 0  # decisions of a second life, from scratch; the better one is kept
+    film: Path | None = None  # where to save its median run, if it is worth showing
+    film_above: float = float("-inf")  # the score that makes it so
 
 
 @dataclass(frozen=True)
@@ -51,7 +53,8 @@ def rear(order: Order) -> Outcome:
         born = time.perf_counter()
         brain = live(genome, decisions, order.seed, teacher, kinds=order.kinds)
         training += time.perf_counter() - born
-        ends.append((evaluate(genome, brain, course, kinds=order.kinds), brain))
+        score = evaluate(genome, brain, course, record=bool(order.film), kinds=order.kinds)
+        ends.append((score, brain))
     score, brain = max(ends, key=lambda end: (not end[0].broken, end[0].distance))
     details = {
         "lives": [None if s.broken else round(s.distance, 2) for s, _ in ends],
@@ -65,6 +68,8 @@ def rear(order: Order) -> Outcome:
     details["total_seconds"] = round(time.perf_counter() - start, 1)
     if reason is None:
         brain.save(order.brain)
+        if order.film and score.distance > order.film_above:
+            save_median(genome, score, course, order.film, order.kinds)
     torch.cuda.empty_cache()  # bodies differ, so their buffers are rarely reusable
     return Outcome(round(score.distance, 4), reason, details)
 

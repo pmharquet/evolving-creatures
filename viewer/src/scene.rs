@@ -45,6 +45,17 @@ pub struct CurrentReplay(pub Replay);
 #[derive(Resource)]
 pub struct Shown(pub Pose);
 
+/// Leaves the stage with the replay it belongs to.
+#[derive(Component)]
+pub struct OfReplay;
+
+/// Marks shown on demand.
+#[derive(Resource, Default)]
+pub struct Marks {
+    pub center: bool,
+    pub sight: bool,
+}
+
 /// Parent of everything recorded. It turns the simulator's axes (z up) into Bevy's (y up), so
 /// that its children keep the recorded numbers unchanged.
 #[derive(Component)]
@@ -173,6 +184,12 @@ impl Look {
     }
 }
 
+pub fn clear(mut commands: Commands, old: Query<Entity, With<OfReplay>>) {
+    for entity in &old {
+        commands.entity(entity).despawn();
+    }
+}
+
 pub fn spawn_creature(
     mut commands: Commands,
     replay: Res<CurrentReplay>,
@@ -181,9 +198,8 @@ pub fn spawn_creature(
 ) {
     let header = &replay.0.header;
     let look = Look::new(&mut meshes, &mut materials);
-    let stage =
-        commands.spawn((Stage, Transform::from_rotation(stage_rotation()), Visibility::default()));
-    let stage = stage.id();
+    let turn = Transform::from_rotation(stage_rotation());
+    let stage = commands.spawn((Stage, OfReplay, turn, Visibility::default())).id();
 
     let mut blocks = Vec::new();
     for (i, block) in header.genome.blocks.iter().enumerate() {
@@ -400,13 +416,50 @@ pub fn show_pose(
     }
 }
 
-pub fn spawn_surroundings(
+pub fn show_marks(marks: Res<Marks>, mut parts: Query<(&Part, &mut Visibility)>) {
+    for (part, mut visibility) in &mut parts {
+        let asked = match part {
+            Part::Center | Part::Plumb => marks.center,
+            Part::Ray { .. } => marks.sight,
+            _ => continue,
+        };
+        visibility.set_if_neq(if asked { Visibility::Inherited } else { Visibility::Hidden });
+    }
+}
+
+pub fn spawn_ground(
     mut commands: Commands,
     replay: Res<CurrentReplay>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut images: ResMut<Assets<Image>>,
+    mut texture: Local<Option<Handle<Image>>>,
 ) {
+    let texture = texture.get_or_insert_with(|| images.add(tiles())).clone();
+    let ground = StandardMaterial {
+        base_color_texture: Some(texture),
+        perceptual_roughness: 0.95,
+        reflectance: 0.05,
+        ..default()
+    };
+    if let Some(course) = &replay.0.course {
+        let turn = Transform::from_rotation(stage_rotation());
+        commands.spawn((OfReplay, turn, Visibility::default())).with_children(|stage| {
+            course.spawn(stage, &mut meshes, &mut materials, ground, SQUARE);
+        });
+    } else {
+        commands.spawn((
+            OfReplay,
+            Mesh3d(meshes.add(Plane3d::default().mesh().size(GROUND_SIZE, GROUND_SIZE))),
+            MeshMaterial3d(materials.add(StandardMaterial {
+                uv_transform: Affine2::from_scale(Vec2::splat(GROUND_SIZE / (2.0 * SQUARE))),
+                ..ground
+            })),
+        ));
+    }
+}
+
+pub fn spawn_surroundings(mut commands: Commands, replay: Res<CurrentReplay>) {
     commands.insert_resource(ClearColor(HORIZON));
     commands.insert_resource(GlobalAmbientLight {
         color: Color::srgb(0.93, 0.96, 1.0),
@@ -425,28 +478,6 @@ pub fn spawn_surroundings(
         .build(),
         Transform::from_xyz(-1.6, 4.0, 2.6).looking_at(Vec3::ZERO, Vec3::Y),
     ));
-    let ground = StandardMaterial {
-        base_color_texture: Some(images.add(tiles())),
-        perceptual_roughness: 0.95,
-        reflectance: 0.05,
-        ..default()
-    };
-    if let Some(course) = &replay.0.course {
-        commands
-            .spawn((Transform::from_rotation(stage_rotation()), Visibility::default()))
-            .with_children(|stage| {
-                course.spawn(stage, &mut meshes, &mut materials, ground, SQUARE);
-            });
-    } else {
-        commands.spawn((
-            Mesh3d(meshes.add(Plane3d::default().mesh().size(GROUND_SIZE, GROUND_SIZE))),
-            MeshMaterial3d(materials.add(StandardMaterial {
-                uv_transform: Affine2::from_scale(Vec2::splat(GROUND_SIZE / (2.0 * SQUARE))),
-                ..ground
-            })),
-        ));
-    }
-
     let reach: f32 = replay.0.header.genome.blocks.iter().map(|b| b.size[0]).sum();
     let view = View {
         focus: Vec3::ZERO,
@@ -548,12 +579,12 @@ pub struct Orbiting(pub bool);
 
 pub fn move_camera(
     time: Res<Time>,
+    replay: Res<CurrentReplay>,
     shown: Res<Shown>,
     orbiting: Res<Orbiting>,
     motion: Res<AccumulatedMouseMotion>,
     scroll: Res<AccumulatedMouseScroll>,
     camera: Single<(&mut View, &mut Transform)>,
-    mut started: Local<bool>,
 ) {
     let (mut view, mut transform) = camera.into_inner();
     if orbiting.0 {
@@ -565,12 +596,13 @@ pub fn move_camera(
         MouseScrollUnit::Pixel => scroll.delta.y / 100.0,
     };
     view.distance = (view.distance * (-0.12 * notches).exp()).clamp(0.4, 40.0);
-    if view.follow {
+    // Another creature starts elsewhere: jump to it, even with a free camera.
+    let arriving = replay.is_changed();
+    if view.follow || arriving {
         let target = stage_rotation() * shown.0.center;
         // The center of mass shakes at every stroke; the camera only follows its drift.
-        let share = if *started { 1.0 - (-4.0 * time.delta_secs()).exp() } else { 1.0 };
+        let share = if arriving { 1.0 } else { 1.0 - (-4.0 * time.delta_secs()).exp() };
         view.focus = view.focus.lerp(target, share);
-        *started = true;
     }
     *transform = view.transform();
 }

@@ -35,6 +35,21 @@ activations, energy, center of mass, what eyes see. The exact layout is describe
 Training writes the median run of the 64, the one whose distance is the score, to
 `runs/<creature>-<seed>/median.replay`.
 
+## Following an evolution
+
+Open the viewer without a file and it follows the newest run by itself, whether evolution is still
+running or not. It looks at the run's folder every second:
+
+- The panel on the right lists the best creature of each generation. The newest one is on stage.
+- A creature is filmed as soon as it does better than all others of its generation, so there is
+  no need to wait for the end of a generation. It takes the stage at once.
+- Clicking a generation, or `PgUp` and `PgDn`, stays on it. `L` or the **Live** button goes back to
+  the newest. Pausing keeps the creature on stage too.
+- When another run starts, the viewer moves to it.
+
+Nothing tells the viewer what to show: it reads the headers of the replays, which hold the
+generation and the score.
+
 ## What it shows
 
 - Gray tiles of 50 cm, white sky, sharp shadows of bones and muscles only.
