@@ -50,6 +50,7 @@ How UI text and docs read. Write the English source.
 - Test anything that handles bodies on a branched one, not only the ancestor. Why: with two segments, every order is the right one. (#3)
 - Check learning on `creatures/quadruped.json` before blaming bodies. Why: random founders that learned nothing hid four flaws of training. (#6)
 - Judge what a creature learned on whole lives, never on the rates shown while it trains. Why: a quadruped threw itself at its food and lay down, and training, which cuts such lives after 10 s, showed 2.2 meals a minute for one that eats 0.01 a life. (#14)
+- After changing how brains are handed down, score a child after its very first update, not only at the end. Why: thousands of births at once changed how children read their senses, which cost up to half of the parent's score and went unnoticed through three evolutions. (#16)
 - Repeat a comparison of two trainings with another seed before concluding. Why: placing food in front first won 3.4 meals to 2.7, then lost 2.6 to 4.0. (#14)
 - Judge a reflex after the first 2 s of its life. Why: the winners otherwise throw themselves forward at birth, then lie down: the quadruped covered 0.8 m in 60 s that way, and 7 m or more this way. (#6)
 - Size muscles by their torque against the weight of the whole body, never by force alone. Why: muscles that hug bones have a lever of 2 cm, and founders could not lift themselves. (#6)

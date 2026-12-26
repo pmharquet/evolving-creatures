@@ -9,7 +9,6 @@ from .ppo import ActorCritic
 
 NEW_MUSCLE = -2.0  # output of a muscle never used before: about 5% activation
 OPEN_MIND = 0.3  # least exploration a child starts with, however settled its parent was
-SHORT_MEMORY = 100_000  # decisions; how firmly a child holds to its parent's input statistics
 
 
 @dataclass(frozen=True)
@@ -57,7 +56,9 @@ def inherit(parent: Brain, wiring: Wiring) -> ActorCritic:
     """A child's network that behaves like its parent's in the first instant.
 
     Weights follow the ids of senses and muscles. New senses have no effect yet, new muscles
-    stay almost relaxed, and whatever a lost part fed is dropped.
+    stay almost relaxed, and whatever a lost part fed is dropped. What a sense usually says is
+    settled by the first creature that had it: children learn from thousands of births at once,
+    whose jolts would otherwise change how they read every sense, and with it all they do.
     """
     child, source, old = blank(wiring), parent.model(), parent.wiring
     senses = _matches(wiring.senses, old.senses)
@@ -77,9 +78,9 @@ def inherit(parent: Brain, wiring: Wiring) -> ActorCritic:
         (child.obs_norm, source.obs_norm, senses),
         (child.state_norm, source.state_norm, states),
     ):
-        for name in ("mean", "var", "count"):
+        for name in ("mean", "var"):
             getattr(mine, name)[columns[0]] = getattr(theirs, name)[columns[1]]
-        mine.count.clamp_(max=SHORT_MEMORY)
+        mine.count[columns[0]] = torch.inf
 
     created = torch.ones(len(wiring.outputs), dtype=torch.bool)
     created[outputs[0]] = False

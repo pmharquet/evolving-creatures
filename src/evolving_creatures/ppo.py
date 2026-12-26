@@ -28,7 +28,10 @@ class PPOConfig:
 
 
 class RunningNorm(nn.Module):
-    """Normalizes inputs with a running mean and variance."""
+    """Normalizes inputs with a running mean and variance.
+
+    An input whose `count` is infinite is settled: nothing changes its statistics any more.
+    """
 
     def __init__(self, size: int):
         super().__init__()
@@ -40,12 +43,10 @@ class RunningNorm(nn.Module):
     def update(self, x: torch.Tensor) -> None:
         x = x.reshape(-1, x.shape[-1])
         var, mean = torch.var_mean(x, dim=0, correction=0)
-        total = self.count + x.shape[0]
-        delta = mean - self.mean
-        spread = delta.square() * self.count * x.shape[0] / total
-        self.var.copy_((self.var * self.count + var * x.shape[0] + spread) / total)
-        self.mean.add_(delta * x.shape[0] / total)
-        self.count.copy_(total)
+        self.count.add_(x.shape[0])
+        share, delta = x.shape[0] / self.count, mean - self.mean
+        self.var.add_(share * (var - self.var + (1 - share) * delta.square()))
+        self.mean.add_(share * delta)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         return ((x - self.mean) / (self.var + 1e-5).sqrt()).clamp(-10, 10)
