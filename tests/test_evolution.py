@@ -94,6 +94,33 @@ def test_the_shelter_survives_an_interruption(tmp_path, fast):
     assert found == expected
 
 
+def test_a_run_can_start_from_creatures_of_other_runs(tmp_path, monkeypatch):
+    orders = []
+    monkeypatch.setattr(evolution, "film", lambda *_: None)
+    monkeypatch.setattr(evolution, "rear", lambda order: orders.append(order) or Outcome(1, None))
+    bodies, brains, places = [], [], []
+    for run, name in (("plain", "c1"), ("hills", "c4")):
+        with Archive(tmp_path / run) as archive:
+            Evolution(archive, Settings(population=3, newcomers=0, together=1)).run(1)
+            archive.brain_path(name).touch()
+            bodies += [c.genome for c in archive.creatures("id = ?", name)]
+            brains.append(archive.brain_path(name))
+            places.append((tmp_path / run / name).as_posix())
+    orders.clear()
+    settings = Settings(population=6, newcomers=0, together=1, starters=tuple(places))
+    with Archive(tmp_path / "meadow") as archive:
+        Evolution(archive, settings).run(0)
+        born = archive.creatures()
+        assert [archive.founder(c.id) for c in born] == ["c0", "c1"] * 3
+    assert [order.parent for order in orders] == brains * 3 and all(o.moved for o in orders)
+    for starter, body in zip(born[:2], bodies, strict=True):
+        same = ("blocks", "muscles", "senses", "heading")
+        assert all(getattr(starter.genome, part) == getattr(body, part) for part in same)
+    assert [bool(c.mutations) for c in born] == [False] * 2 + [True] * 4
+    with Archive(tmp_path / "other") as archive, pytest.raises(SystemExit, match="c9"):
+        Evolution(archive, replace(settings, starters=(f"{tmp_path}/plain/c9",))).run(0)
+
+
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="needs an NVIDIA GPU")
 def test_a_run_can_be_interrupted_and_resumed(tmp_path, monkeypatch):
     monkeypatch.setattr(life, "evaluate", partial(life.evaluate, decisions=250))
