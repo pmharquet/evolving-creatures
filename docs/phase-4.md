@@ -54,9 +54,9 @@ c574 and c577, which learned there from the brain they had. Before that, c574 at
 ### Learning to eat takes long
 
 A child learns for 3 million decisions. c574 only starts heading for food after 20 to 30 million,
-and keeps improving until 80 million, the longest try: 89% of its lives then find food, against 17%
-before. Its meals hold with physics five times finer. Bodies are not what stops them: with no food
-around, c574 learned to cover 12 m to its left.
+and keeps improving until 80 million, the longest try: 94% of its lives then find food, against one
+in five before. Its meals hold with physics five times finer. Bodies are not what stops them: with
+no food around, c574 learned to cover 12 m to its left.
 
 A weak walker does not get there. The test quadruped, from a blank brain, eats 0.05 times a life at
 best after 45 million decisions.
@@ -65,24 +65,22 @@ best after 45 million decisions.
 the 3 million decisions of a child, four trainings ended 13 to 32% below their parent. This has to be
 solved before an evolution, which counts on learning to build up from parent to child.
 
-### Two settings
+### Looking further ahead
 
 Mean number of meals over 256 lives, one number for each training:
 
-| Creature, decisions | Looking 2 s ahead | 7 s ahead | 7 s ahead, food in front first |
+| Creature, decisions | Looking 2 s ahead | 7 s ahead | 7 s ahead, food in front first (removed) |
 | :--- | ---: | ---: | ---: |
 | c574, 40 million | 1.1 and 0.9 | 1.6 and 2.0 | 1.7 and 1.8 |
 | c577, 40 million | 1.0 | 1.4 and 1.5 | 1.0 and 1.2 |
 | c574, 80 million | 1.1 | 2.7 and 4.0 | 3.4 and 2.6 |
 
-- **Looking 7 s ahead helps.** The corridor pays at every step, so learning looks 2 s ahead there.
-  In the meadow, creatures trained that way stop for good halfway through their life: 73 to 97% no
-  longer move at the end, against 26 to 71%.
-- **Food in front first does not.** In training, newborns first face the nearest food, then look
-  further away from it as more of them eat. With or without it, scores are alike for c574, and lower
-  for c577.
+The corridor pays at every step, so learning looks 2 s ahead there. In the meadow, creatures trained
+that way stop for good halfway through their life: 73 to 97% no longer move at the end, against 26 to
+71% when learning looks 7 s ahead. Why so many still stop is not known.
 
-Why so many still stop before the end is not known.
+**Tried and removed: food in front first.** In training, newborns first faced the nearest food, then
+looked further away from it as more of them ate. Scores were alike for c574, and lower for c577.
 
 ## Senses
 
@@ -127,7 +125,7 @@ What this phase takes from published work:
 - Creatures that live on several pieces of food, first placed in an easy way, then more and more at
   random: Chaumont and Adami, *Evolution of sustained foraging in 3D environments with physics*,
   2011, [arXiv:1112.5116](https://arxiv.org/abs/1112.5116). They make it harder from one generation
-  to the next; here it gets harder during a life.
+  to the next. Making it harder during a life was tried here, and removed.
 - Paying progress towards a goal, not only the goal: Ng, Harada and Russell, *Policy invariance
   under reward transformations*, 1999,
   [ICML](https://people.eecs.berkeley.edu/~pabbeel/cs287-fa09/readings/NgHaradaRussell-shaping-ICML1999.pdf).

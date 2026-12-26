@@ -2,10 +2,6 @@
 
 Any block that touches a piece of food eats it: a body needs no mouth. One piece holds the same
 energy for all, so it feeds a light creature for longer than a heavy one.
-
-A creature that cannot steer yet gains nothing by walking, and forgets how to. So lessons get harder
-as it learns: in training, newborns first face the nearest food, then look further and further away
-from it. They are always judged facing anywhere.
 """
 
 import math
@@ -23,13 +19,11 @@ from .terrain import FAR, Terrain
 MEAL = 1000.0  # J in one piece of food: some 12 s of walking
 HUNGER = 0.5  # share of its reserve that a creature is born with
 APPETITE = 0.5  # m; training values a meal like this much progress towards food
-FIRST_LESSON = math.radians(10)  # how far from the nearest food newborns look at first, at most
-PACE = 2.0  # half turns gained if every creature finds food once, and lost if none does
 AROUND = ((0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (-1.0, 0.0), (0.0, -1.0))  # m; seen by the critic
 
 
 class Foraging(World):
-    """Creatures are born in the middle of a meadow, half full."""
+    """Creatures are born in the middle of a meadow, half full, facing anywhere."""
 
     def __init__(self, genome, worlds: int, seed: int, *args, terrain: Terrain, **options):
         lane = torch.arange(worlds, device="cuda") % terrain.lanes
@@ -38,11 +32,6 @@ class Foraging(World):
         self.meals = torch.zeros(worlds, device="cuda")
         self._bites = torch.zeros(worlds, dtype=torch.int32, device="cuda")
         self._gap = torch.zeros(worlds, device="cuda")
-        nearest = self.food[..., :2].norm(dim=2).argmin(dim=1)
-        x, y, _ = self.food[torch.arange(worlds, device="cuda"), nearest].unbind(1)
-        self._bearing = torch.atan2(y, x)
-        learning = not options.get("patient", True)
-        self.spread = torch.tensor(FIRST_LESSON if learning else math.pi, device="cuda")
         super().__init__(genome, worlds, seed, *args, terrain=terrain, **options)
         self.boxes, self._around = boxes(self.model), torch.tensor(AROUND, device="cuda")
         self.first_energy = HUNGER * self.capacity
@@ -52,7 +41,7 @@ class Foraging(World):
         return [0.0]
 
     def _facing(self, luck: torch.Tensor) -> torch.Tensor:
-        return self._bearing + 2 * self.spread * luck
+        return 2 * math.pi * luck
 
     # Senses
 
@@ -147,17 +136,9 @@ class Foraging(World):
         return (self.whereabouts - since).norm(dim=1)
 
     def restart(self, done: torch.Tensor) -> None:
-        if not self.patient:
-            self._adapt(done)
         super().restart(done)
         self.eaten.masked_fill_(done[:, None], 0)
         self.meals.masked_fill_(done, 0.0)
-
-    def _adapt(self, done: torch.Tensor) -> None:
-        """A harder lesson for each life that found food, an easier one for each that did not."""
-        found = torch.where(self.meals > 0, 1.0, -1.0) * done
-        wider = self.spread + PACE * math.pi * found.mean()
-        self.spread = wider.clamp(FIRST_LESSON, math.pi)
 
 
 @wp.kernel(enable_backward=False)
