@@ -27,8 +27,9 @@ Evolve bodies, generation after generation. Stop at any time; the same command r
 uv run python -m evolving_creatures.evolution runs/plain --generations 20 --ground flat
 ```
 
-Each run has one scenery, a corridor made of the kinds of ground given: `flat`, `rough`, `up`,
-`down`, `steps` or `pool`. To get other animals, change the scenery:
+Each run has one scenery: a round `meadow` with food to find, or a corridor made of the kinds of
+ground given: `flat`, `rough`, `up`, `down`, `steps` or `pool`. To get other animals, change the
+scenery:
 
 ```sh
 uv run python -m evolving_creatures.evolution runs/hills --generations 20 --ground rough up down
