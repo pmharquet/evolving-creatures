@@ -10,6 +10,16 @@ use bevy::{
 };
 use serde::Deserialize;
 
+/// Water levels below this one mean that there is none.
+const DRY: f32 = -500.0;
+/// As large as what a creature eats.
+const FOOD_RADIUS: f32 = 0.1;
+pub const RIPE: Color = Color::srgb(0.42, 0.66, 0.16);
+
+/// A piece of food, by its rank.
+#[derive(Component)]
+pub struct Piece(pub usize);
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct Layout {
     pub rows: usize,
@@ -17,11 +27,27 @@ pub struct Layout {
     /// Size of a cell, and x and y of the first one, in meters.
     pub cell: f32,
     pub corner: [f32; 2],
-    /// Distance between the two walls.
-    pub corridor: f32,
+    /// Distance between the two walls, if there are any.
+    pub corridor: Option<f32>,
     /// Length of a block, and the kind of each.
     pub block: f32,
     pub kinds: Vec<String>,
+    /// Only in a meadow.
+    #[serde(default)]
+    pub food: Vec<Food>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Food {
+    pub place: [f32; 3],
+    /// The frame when it was eaten, if it was.
+    pub eaten: Option<usize>,
+}
+
+impl Food {
+    pub fn is_left(&self, frame: usize) -> bool {
+        self.eaten.is_none_or(|eaten| frame < eaten)
+    }
 }
 
 #[derive(Debug)]
@@ -29,7 +55,7 @@ pub struct Course {
     pub layout: Layout,
     /// Row by row, a row running forward.
     pub heights: Vec<f32>,
-    /// Surface level of each column, far below the ground where it is dry.
+    /// Surface level of each cell, far below the ground where it is dry.
     pub water: Vec<f32>,
 }
 
@@ -57,22 +83,50 @@ impl Course {
         near.lerp(far, left)
     }
 
-    /// What the block at `x` is made of.
-    pub fn kind(&self, x: f32) -> &str {
+    /// What the ground is like at a place.
+    pub fn kind(&self, x: f32, y: f32) -> &str {
+        if !self.layout.food.is_empty() {
+            let l = &self.layout;
+            let near = |value: f32, start: f32, count: usize| {
+                (((value - start) / l.cell).max(0.0) as usize).min(count - 1)
+            };
+            let row = near(y, l.corner[1], l.rows);
+            let cell = row * l.columns + near(x, l.corner[0], l.columns);
+            return if self.water[cell] > DRY {
+                "pond"
+            } else if self.height(x, y) > 0.02 {
+                "hill"
+            } else {
+                "plain"
+            };
+        }
         let last = self.layout.kinds.len() - 1;
         &self.layout.kinds[((x / self.layout.block).max(0.0) as usize).min(last)]
     }
 
-    /// First and last column of each pool, with its level.
-    pub fn pools(&self) -> Vec<(usize, usize, f32)> {
-        let mut pools: Vec<(usize, usize, f32)> = Vec::new();
-        for (column, &level) in self.water.iter().enumerate().filter(|(_, l)| **l > -500.0) {
-            match pools.last_mut() {
-                Some(pool) if pool.1 + 1 == column && pool.2 == level => pool.1 = column,
-                _ => pools.push((column, column, level)),
-            }
+    /// The surface of every pool and pond, as squares around wet cells. The ground hides what
+    /// sticks out of the banks.
+    fn surface(&self) -> Option<Mesh> {
+        let l = &self.layout;
+        let (mut positions, mut indices) = (Vec::new(), Vec::new());
+        for (cell, &level) in self.water.iter().enumerate().filter(|(_, level)| **level > DRY) {
+            let (x, y) = (self.x(cell % l.columns), self.y(cell / l.columns));
+            let (first, half) = (positions.len() as u32, l.cell / 2.0);
+            positions.extend(
+                [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)]
+                    .map(|(a, b)| [x + a * half, y + b * half, level]),
+            );
+            indices.extend([0, 1, 2, 0, 2, 3].map(|i| first + i));
         }
-        pools
+        (!positions.is_empty()).then(|| {
+            Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
+                .with_inserted_attribute(
+                    Mesh::ATTRIBUTE_NORMAL,
+                    vec![[0.0, 0.0, 1.0]; positions.len()],
+                )
+                .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
+                .with_inserted_indices(Indices::U32(indices))
+        })
     }
 
     fn relief(&self, square: f32) -> Mesh {
@@ -134,7 +188,7 @@ impl Course {
             unlit: true,
             ..default()
         });
-        for y in [-self.layout.corridor / 2.0, self.layout.corridor / 2.0] {
+        for y in self.layout.corridor.iter().flat_map(|width| [-width / 2.0, width / 2.0]) {
             stage.spawn((
                 Mesh3d(meshes.add(self.edge(y))),
                 MeshMaterial3d(line.clone()),
@@ -147,14 +201,26 @@ impl Course {
             perceptual_roughness: 0.08,
             ..default()
         });
-        let width = self.y(self.layout.rows - 1) - self.y(0);
-        for (first, last, level) in self.pools() {
-            let (start, end) = (self.x(first), self.x(last));
+        if let Some(surface) = self.surface() {
             stage.spawn((
-                Mesh3d(meshes.add(Rectangle::new(end - start, width))),
-                MeshMaterial3d(water.clone()),
-                Transform::from_xyz(start.midpoint(end), 0.0, level),
+                Mesh3d(meshes.add(surface)),
+                MeshMaterial3d(water),
+                Transform::default(),
                 NotShadowCaster,
+            ));
+        }
+        let ball = meshes.add(Sphere::new(FOOD_RADIUS));
+        let ripe = materials.add(StandardMaterial {
+            base_color: RIPE,
+            perceptual_roughness: 0.45,
+            ..default()
+        });
+        for (i, food) in self.layout.food.iter().enumerate() {
+            stage.spawn((
+                Mesh3d(ball.clone()),
+                MeshMaterial3d(ripe.clone()),
+                Transform::from_translation(food.place.into()),
+                Piece(i),
             ));
         }
     }
@@ -171,12 +237,13 @@ pub mod tests {
             columns: 4,
             cell: 1.0,
             corner: [0.0, -1.0],
-            corridor: 2.0,
+            corridor: Some(2.0),
             block: 2.0,
             kinds: vec!["up".into(), "pool".into()],
+            food: Vec::new(),
         };
         let heights = (0..12).map(|i| (i % 4) as f32 * 0.5).collect();
-        Course { layout, heights, water: vec![-1000.0, 2.0, 2.0, -1000.0] }
+        Course { layout, heights, water: [-1000.0, 2.0, 2.0, -1000.0].repeat(3) }
     }
 
     #[test]
@@ -190,10 +257,18 @@ pub mod tests {
     #[test]
     fn blocks_and_pools_are_found() {
         let course = slope();
-        assert_eq!(
-            (course.kind(-1.0), course.kind(2.5), course.kind(99.0)),
-            ("up", "pool", "pool")
-        );
-        assert_eq!(course.pools(), [(1, 2, 2.0)]);
+        let kinds = [-1.0, 2.5, 99.0].map(|x| course.kind(x, 0.0));
+        assert_eq!(kinds, ["up", "pool", "pool"]);
+        assert_eq!(course.surface().unwrap().count_vertices(), 4 * 6);
+    }
+
+    #[test]
+    fn a_meadow_has_a_plain_a_hill_and_a_pond() {
+        let mut course = slope();
+        course.layout.food = vec![Food { place: [0.0; 3], eaten: Some(3) }];
+        let places = [0.0, 1.0, 3.0].map(|x| course.kind(x, 0.0));
+        assert_eq!(places, ["plain", "pond", "hill"]);
+        let left = [2, 3].map(|frame| course.layout.food[0].is_left(frame));
+        assert_eq!(left, [true, false]);
     }
 }

@@ -13,7 +13,7 @@ use serde::Deserialize;
 
 use crate::{
     playback::Playback,
-    replay::Replay,
+    replay::{Replay, Unit},
     scene::{CurrentReplay, Shown},
 };
 
@@ -26,6 +26,7 @@ pub struct Champion {
     pub generation: u32,
     pub id: String,
     pub score: f32,
+    pub unit: Unit,
     /// Species are numbered in the order they appeared.
     pub species: usize,
     /// Inherited blocks: those who have the same ones are of one species.
@@ -189,12 +190,14 @@ impl Watch {
             return champion.clone();
         }
         let champion = Replay::header(file).ok().map(|header| {
+            let unit = header.unit();
             let mut blocks: Vec<_> = header.genome.blocks.into_iter().map(|b| b.id).collect();
             blocks.sort();
             Champion {
                 generation: header.genome.generation,
                 id: header.genome.id,
-                score: header.score.distance,
+                score: header.score.value,
+                unit,
                 species: 0,
                 blocks,
                 file: file.to_path_buf(),
@@ -203,6 +206,10 @@ impl Watch {
         });
         self.read.insert(file.to_path_buf(), (written, champion.clone()));
         champion
+    }
+
+    pub fn unit(&self) -> Unit {
+        self.generations.last().map_or(Unit::Meters, |generation| generation[0].unit)
     }
 
     /// The best of each species in the generation to show.

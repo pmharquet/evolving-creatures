@@ -14,7 +14,7 @@ def test_score_ignores_the_time_after_death():
     backward = -steps
     lengths = torch.tensor([4 * WINDOW, 2 * WINDOW, 4 * WINDOW])
     score = Score(torch.stack([walker, dead, backward], dim=1), lengths, torch.zeros(3))
-    assert score.distance == 2
+    assert score.value == 2
     assert score.forward_share == pytest.approx(2 / 3)
     assert score.steady_share == pytest.approx(6 / 10)
 

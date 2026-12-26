@@ -60,9 +60,10 @@ def test_only_pools_hold_water_and_it_covers_their_floor():
         for block, kind in enumerate(course.kinds):
             first = round((BEHIND + BLOCK * block) / CELL)
             inside = slice(first + 1, first + round(BLOCK / CELL))
-            wet = course.water[inside] > DRY
+            wet = course.water[0, inside] > DRY
             assert wet.any() == (kind == "pool")
             floor = course.heights[:, inside][:, wet]
             assert np.all(
-                floor.min(axis=1, initial=np.inf) <= course.water[inside][wet].max(initial=np.inf)
+                floor.min(axis=1, initial=np.inf)
+                <= course.water[0, inside][wet].max(initial=np.inf)
             )

@@ -11,7 +11,7 @@ from pathlib import Path
 import warp as wp
 
 from .genome import Genome
-from .life import save_median
+from .life import save_typical
 from .replay import replay
 from .training import EVALUATION_SEED, evaluate, live
 
@@ -36,8 +36,8 @@ def main() -> None:
         result = {
             "creature": genome.id,
             "seed": seed,
-            "distance": round(score.distance, 2),
-            "worst_tenth": round(score.distances.quantile(0.1).item(), 2),
+            "distance": round(score.value, 2),
+            "worst_tenth": round(score.results.quantile(0.1).item(), 2),
             "forward_share": round(score.forward_share, 3),
             "steady_share": round(score.steady_share, 3),
             "seconds_lived": round(score.lengths.float().mean().item() * 0.02, 1),
@@ -48,7 +48,7 @@ def main() -> None:
         folder = args.output / f"{genome.id}-{seed}"
         folder.mkdir(parents=True, exist_ok=True)
         brain.save(folder / "brain.pt")
-        save_median(genome, score, EVALUATION_SEED, folder / "median.replay")
+        save_typical(genome, score, EVALUATION_SEED, folder / "median.replay")
         (folder / "genome.json").write_text(genome.to_json(), encoding="utf-8")
         # Plain MuJoCo with a five times finer step: a gait that only works in the
         # training physics would fall apart here.

@@ -9,10 +9,10 @@ import warp as wp
 
 from . import water
 from .anatomy import corners, eye_rays, surface
-from .body import CONTACT_ROWS, FLAT, PHYSICS_STEP, build_model, corridor, start_height
+from .body import CONTACT_ROWS, FLAT, PHYSICS_STEP, build_model, relief, start_height
 from .brain import Wiring
 from .contacts import CONTACTS, ReliefContacts
-from .course import BEHIND, BLOCK, CELL, CORRIDOR
+from .course import BLOCK, CELL
 from .eyes import RANGE, RAYS
 from .genome import Balance, Eye, Genome, Touch
 from .sim import DECISION_TIME, BatchSim, rotate
@@ -53,7 +53,7 @@ class World:
         self.genome, self.terrain, self.start_blocks = genome, terrain, start_blocks
         self.worlds, self.patient = worlds, patient
         self.random = torch.Generator("cuda").manual_seed(seed)
-        self.model = build_model(genome, corridor(CORRIDOR) if terrain else FLAT, step)
+        self.model = build_model(genome, relief(terrain.walls) if terrain else FLAT, step)
         self._place_senses()
         contacts = 8 + len(genome.blocks) * (CONTACTS if terrain else 4)
         self.lane = torch.arange(worlds, dtype=torch.int32, device="cuda")
@@ -79,10 +79,10 @@ class World:
         self.height, self.heading = start_height(genome), math.radians(genome.heading)
         self.center, self.reach = _extent(self.model, genome)
 
+        self.first_energy = self.capacity
         self.energy = torch.full((worlds,), self.capacity, device="cuda")
         self.age = torch.zeros(worlds, dtype=torch.int64, device="cuda")
         self.distance = torch.zeros(worlds, device="cuda")
-        self._milestone = torch.zeros(worlds, device="cuda")
         self._waited = torch.zeros(worlds, dtype=torch.int64, device="cuda")
         self.saturated = torch.zeros((), dtype=torch.int64, device="cuda")
         self.unstable = torch.zeros((), dtype=torch.int64, device="cuda")
@@ -90,7 +90,7 @@ class World:
         self.power = torch.zeros(worlds, device="cuda")
         self.broken = torch.zeros(worlds, dtype=torch.bool, device="cuda")
         if terrain:
-            starts = [BLOCK * i + BIRTH for i in range(start_blocks)]
+            starts = self._starts()
             heights = [terrain.landing(x, self.reach) for x in starts]
             self.births = torch.zeros(terrain.lanes, start_blocks, 3, device="cuda")
             self.births[:, :, 0] = torch.tensor(starts)
@@ -101,6 +101,7 @@ class World:
         self._start = torch.zeros(worlds, device="cuda")
         self._fresh = torch.ones(worlds, dtype=torch.bool, device="cuda")
         self._birth(self._fresh)
+        self._milestone = torch.zeros_like(self.whereabouts)
 
     def scatter(self) -> None:
         """Give worlds different ages and energies, so that they do not all end together."""
@@ -109,6 +110,10 @@ class World:
         self._waited.random_(0, PATIENCE, generator=self.random)
 
     # Birth
+
+    def _starts(self) -> list[float]:
+        """Places along the course where creatures are born."""
+        return [BLOCK * i + BIRTH for i in range(self.start_blocks)]
 
     def _birth(self, mask: torch.Tensor) -> None:
         if self.terrain:
@@ -128,10 +133,12 @@ class World:
         qpos = torch.zeros_like(self.sim.qpos)
         qpos[:, 7:].uniform_(-0.1, 0.1, generator=self.random)
         roll, pitch, yaw = torch.rand(3, self.worlds, device="cuda", generator=self.random) - 0.5
-        half = torch.stack([roll * TILT, pitch * TILT, self.heading + yaw * TILT]) / 2
+        yaw = self._facing(yaw)
+        half = torch.stack([roll * TILT, pitch * TILT, self.heading + yaw]) / 2
         (cr, cp, cy), (sr, sp, sy) = half.cos(), half.sin()
-        if self.terrain:  # in the middle of the corridor
-            qpos[:, 0], qpos[:, 1] = -self.center[0], -self.center[1]
+        if self.terrain:  # its center of mass right where it is born
+            (x, y), c, s = self.center, yaw.cos(), yaw.sin()
+            qpos[:, 0], qpos[:, 1] = s * y - c * x, -s * x - c * y
         qpos[:, 2] = self.height
         qpos[:, 3] = cr * cp * cy + sr * sp * sy
         qpos[:, 4] = sr * cp * cy - cr * sp * sy
@@ -139,13 +146,17 @@ class World:
         qpos[:, 6] = cr * cp * sy - sr * sp * cy
         return qpos
 
+    def _facing(self, luck: torch.Tensor) -> torch.Tensor:
+        """Where newborns look, from their own heading, given a draw between -0.5 and 0.5."""
+        return luck * TILT
+
     def _water(self):
         shapes, t = water.pieces(self.genome, self.model), self.terrain
         lanes = water.Lanes(
             wp.from_torch(t.water),
             wp.from_torch(self.lane),
             wp.from_torch(self.origin, dtype=wp.vec3),
-            -BEHIND,
+            wp.vec2(*t.corner),
             CELL,
         )
         return lambda data: water.launch(shapes, lanes, data)
@@ -195,14 +206,7 @@ class World:
 
     def look(self) -> tuple[torch.Tensor, torch.Tensor]:
         """(world, eye, ray) distances, and whether each ray ends on water."""
-        s = self.sim
-        turn = s.body_quaternion[:, self._eye_bodies]
-        origin = s.body_position[:, self._eye_bodies] + rotate(
-            turn, self._eye_origins.expand(self.worlds, -1, -1)
-        )
-        rays = self._eye_rays.expand(self.worlds, -1, -1, -1)
-        rays = rotate(turn[:, :, None].expand(-1, -1, RAYS, -1), rays)
-        origin = origin[:, :, None].expand(-1, -1, RAYS, -1) + self.origin[:, None, None]
+        origin, rays = self._gaze()
         if self.terrain is None:  # endless flat ground
             falling = rays[..., 2] < -1e-6
             distance = torch.where(falling, origin[..., 2] / -rays[..., 2].clamp(max=-1e-6), RANGE)
@@ -211,13 +215,32 @@ class World:
         shape = (self.worlds, len(self._eye_bodies), RAYS)
         return distance.view(shape), wet.view(shape)
 
-    def _course_ahead(self) -> torch.Tensor:
+    def view(self) -> tuple[torch.Tensor, torch.Tensor]:
+        """The same for replays: what ends each ray is 1 for water, 2 for food, or else 0."""
+        distance, wet = self.look()
+        return distance, wet.float()
+
+    def _gaze(self) -> tuple[torch.Tensor, torch.Tensor]:
+        """Where each (world, eye, ray) starts, and its direction."""
+        s = self.sim
+        turn = s.body_quaternion[:, self._eye_bodies]
+        origin = s.body_position[:, self._eye_bodies] + rotate(
+            turn, self._eye_origins.expand(self.worlds, -1, -1)
+        )
+        rays = self._eye_rays.expand(self.worlds, -1, -1, -1)
+        rays = rotate(turn[:, :, None].expand(-1, -1, RAYS, -1), rays)
+        return origin[:, :, None].expand(-1, -1, RAYS, -1) + self.origin[:, None, None], rays
+
+    def _place(self) -> torch.Tensor:
+        """Center of mass in the frame of the course, known even before the first step."""
+        return torch.where(self._fresh[:, None], self._born, self.sim.center_of_mass) + self.origin
+
+    def _surroundings(self) -> torch.Tensor:
         """What the critic knows of the course: ground ahead, water, grip, place across."""
-        place = torch.where(self._fresh[:, None], self._born, self.sim.center_of_mass) + self.origin
-        t = self.terrain
+        place, t = self._place(), self.terrain
         x, lane = place[:, :1] + self._scout, self.lane[:, None]
         ground = t.ground(lane, x, place[:, 1:2]) - place[:, 2:]
-        depth = (t.level(lane, x[:, 1:2]) - place[:, 2:]).clamp(-1, 1)
+        depth = (t.level(lane, x[:, 1:2], place[:, 1:2]) - place[:, 2:]).clamp(-1, 1)
         return torch.cat([ground, depth, t.grip(lane, x[:, 1:2]), place[:, 1:2]], dim=1)
 
     def sense(self) -> torch.Tensor:
@@ -233,7 +256,7 @@ class World:
         s, obs = self.sim, self.sense()
         state = [s.qpos[:, 2:7], s.qvel[:, :6], self.age[:, None] / EPISODE_DECISIONS]
         if self.terrain:
-            state.append(self._course_ahead())
+            state.append(self._surroundings())
         return obs, torch.cat([obs, *state], dim=1)
 
     @property
@@ -247,8 +270,11 @@ class World:
         senses += self.sense_names
         states = [*senses, *(f"root.{i}" for i in range(11)), "age"]
         if self.terrain:
-            states += [f"course.{i}" for i in range(len(SCOUT) + 3)]
+            states += self._surrounding_names()
         return Wiring(tuple(senses), tuple(states), tuple(muscles))
+
+    def _surrounding_names(self) -> list[str]:
+        return [f"course.{i}" for i in range(len(SCOUT) + 3)]
 
     # Life
 
@@ -264,11 +290,7 @@ class World:
 
         work = (s.muscle_force * s.muscle_velocity).clamp(min=0).sum(1)
         self.power = self.fixed_power + EFFORT * (s.act * self.force).sum(1) + work
-        # Distance is measured at the center of mass: growing longer or falling forward
-        # must not count as progress.
-        distance = s.center_of_mass[:, 0] - self._start
-        distance = torch.where(self._fresh, 0.0, distance)
-        self._start = torch.where(self._fresh, s.center_of_mass[:, 0], self._start)
+        distance = self._advance()
         self._fresh = torch.zeros_like(self._fresh)
         self.speed = (distance - self.distance) / DECISION_TIME
         broken = ~(torch.isfinite(s.qpos).all(1) & torch.isfinite(self.power))
@@ -279,26 +301,53 @@ class World:
         self.energy -= torch.where(broken, 0.0, self.power * DECISION_TIME)
         self.age += 1
 
-        reward = torch.where(broken, 0.0, self.speed - ENERGY_PENALTY * self.power)
+        reward = torch.where(broken, 0.0, self.speed - ENERGY_PENALTY * self.power) + self._feed()
         done = broken | (self.energy <= 0) | (self.age >= EPISODE_DECISIONS)
         if not self.patient:
             done |= self._stuck()
         return reward, done
 
+    def _advance(self) -> torch.Tensor:
+        """Meters gained since birth.
+
+        Measured at the center of mass: growing longer or falling forward must not count.
+        """
+        x = self.sim.center_of_mass[:, 0]
+        self._start = torch.where(self._fresh, x, self._start)
+        return x - self._start
+
+    def _feed(self) -> torch.Tensor | float:
+        """Reward for what is eaten: there is no food on a course."""
+        return 0.0
+
+    @property
+    def result(self) -> torch.Tensor:
+        """What a life is worth."""
+        return self.distance
+
+    @property
+    def whereabouts(self) -> torch.Tensor:
+        """Where each world stands, for `moved`."""
+        return self.distance[:, None]
+
+    def moved(self, since: torch.Tensor) -> torch.Tensor:
+        """Meters covered since a call to `whereabouts`."""
+        return (self.whereabouts - since)[:, 0]
+
     def _stuck(self) -> torch.Tensor:
         self._waited += 1
         due = self._waited >= PATIENCE
-        stuck = due & (self.distance - self._milestone < NUDGE)
-        self._milestone = torch.where(due, self.distance, self._milestone)
+        stuck = due & (self.moved(self._milestone) < NUDGE)
+        self._milestone = torch.where(due[:, None], self.whereabouts, self._milestone)
         self._waited.masked_fill_(due, 0)
         return stuck
 
     def restart(self, done: torch.Tensor) -> None:
         self._birth(done)
-        self.energy.masked_fill_(done, self.capacity)
+        self.energy.masked_fill_(done, self.first_energy)
         self.age.masked_fill_(done, 0)
         self.distance.masked_fill_(done, 0.0)
-        self._milestone.masked_fill_(done, 0.0)
+        self._milestone.masked_fill_(done[:, None], 0.0)
         self._waited.masked_fill_(done, 0)
         self._fresh = done.clone()
 

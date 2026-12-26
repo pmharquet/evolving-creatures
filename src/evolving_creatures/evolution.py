@@ -29,6 +29,7 @@ from .archive import Archive, Creature
 from .course import KINDS
 from .genome import Genome
 from .life import Order, Outcome, film, rear
+from .meadow import MEADOW
 from .mutation import founder, mutate, overhaul
 
 TOURNAMENT = 4
@@ -44,7 +45,7 @@ class Settings:
     blank_life: int = 6_000_000  # decisions
     inherited_life: int = 3_000_000
     inherit: bool = True
-    ground: tuple[str, ...] = ()  # kinds of blocks of the courses; none for an endless plane
+    ground: tuple[str, ...] = ()  # kinds of blocks of the courses, or meadow; none for a plane
 
 
 class Evolution:
@@ -275,11 +276,14 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--blank", action="store_true", help="train every child from scratch")
     parser.add_argument(
-        "--ground", nargs="+", choices=("endless", *KINDS), metavar="KIND",
+        "--ground", nargs="+", choices=("endless", MEADOW, *KINDS), metavar="KIND",
         default=["endless"],
-        help=f"what the courses are made of ({', '.join(KINDS)}), or endless for a flat plane",
+        help=f"what the courses are made of ({', '.join(KINDS)}), endless for a flat plane, or "
+        "meadow for a place to find food in",
     )  # fmt: skip
     args = parser.parse_args()
+    if MEADOW in args.ground and len(args.ground) > 1:
+        parser.error("a meadow cannot be mixed with other kinds of ground")
     _quiet()
     settings = Settings(
         seed=args.seed,

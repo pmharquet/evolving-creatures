@@ -85,7 +85,7 @@ def test_a_blank_brain_is_born_with_a_reflex_that_moves():
     assert find_reflex(env, model) < 3_000_000
     score = evaluate(QUADRUPED, Brain.of(model, env.wiring), decisions=500)
     # Ten draws gave 0.11 to 0.45 m; the same seed alone gives 0.23 to 0.33 m, as GPU sums vary.
-    assert score.distance > 0.15 and score.forward_share > 0.6
+    assert score.value > 0.15 and score.forward_share > 0.6
 
 
 @gpu

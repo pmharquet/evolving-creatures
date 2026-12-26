@@ -101,6 +101,7 @@ fn systems() -> ScheduleConfigs<ScheduleSystem> {
         tick,
         scene::show_pose,
         scene::show_marks,
+        scene::show_food,
         scene::move_camera.run_if(not(tree::open)),
         hud::update,
     )

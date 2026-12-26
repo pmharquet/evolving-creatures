@@ -29,7 +29,7 @@ NEW_STARTS = EVALUATION_SEED + 9999  # no generation ever gets there
 
 def again(genome: Genome, brain: Path, kinds: tuple[str, ...]) -> float:
     wp.config.log_level = wp.LOG_WARNING
-    return round(evaluate(genome, Brain.load(brain), NEW_STARTS, kinds=kinds).distance, 2)
+    return round(evaluate(genome, Brain.load(brain), NEW_STARTS, kinds=kinds).value, 2)
 
 
 def short(genome: Genome, brain: Path, kinds: tuple[str, ...], step: float) -> float:
@@ -37,7 +37,7 @@ def short(genome: Genome, brain: Path, kinds: tuple[str, ...], step: float) -> f
     score = evaluate(
         genome, Brain.load(brain), NEW_STARTS, decisions=FINE_DECISIONS, step=step, kinds=kinds
     )
-    return round(score.distance, 2)
+    return round(score.value, 2)
 
 
 def main() -> None:

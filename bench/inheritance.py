@@ -28,7 +28,7 @@ def reach(genome: Genome, decisions: int, seed: int, kinds: tuple[str, ...]) -> 
     """Median distance after a life that starts with a blank brain."""
     wp.config.log_level = wp.LOG_WARNING
     brain = live(genome, decisions, seed, kinds=kinds)
-    return evaluate(genome, brain, EVALUATION_SEED + genome.generation, kinds=kinds).distance
+    return evaluate(genome, brain, EVALUATION_SEED + genome.generation, kinds=kinds).value
 
 
 def main() -> None:

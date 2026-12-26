@@ -6,9 +6,11 @@ import torch
 import warp as wp
 
 from .contacts import Relief
-from .course import BEHIND, BLOCK, CELL, COLUMNS, CORRIDOR, ROWS, Course, X
+from .course import BLOCK, CELL, Course
 from .eyes import GroundRays
 from .sim import share_stream
+
+FAR = 1e6  # m; where walls stand when there are none
 
 
 class Terrain:
@@ -20,8 +22,10 @@ class Terrain:
         self.heights = torch.stack([torch.from_numpy(c.heights) for c in courses]).cuda()
         self.water = torch.stack([torch.from_numpy(c.water) for c in courses]).cuda()
         self.grips = torch.stack([torch.from_numpy(c.grip) for c in courses]).cuda()
-        self.corner = (-BEHIND, -(ROWS - 1) / 2 * CELL)
-        self.rays = GroundRays(self.heights, CELL, self.corner, self.water, CORRIDOR / 2)
+        self.food = torch.stack([torch.from_numpy(c.food) for c in courses]).cuda()
+        self.corner, self.walls = courses[0].corner, courses[0].walls
+        edge = self.walls / 2 if self.walls else FAR
+        self.rays = GroundRays(self.heights, CELL, self.corner, self.water, edge)
 
     def relief(self, lane: torch.Tensor, origin: torch.Tensor) -> Relief:
         """What each world stands on, from its lane and where in it creatures are born."""
@@ -34,20 +38,23 @@ class Terrain:
 
     def ground(self, lane, x, y) -> torch.Tensor:
         """Bilinear height of the ground."""
-        u = ((x + BEHIND) / CELL).clamp(0, COLUMNS - 1 - 1e-3)
-        v = (y / CELL + (ROWS - 1) / 2).clamp(0, ROWS - 1 - 1e-3)
+        _, rows, columns = self.heights.shape
+        u = ((x - self.corner[0]) / CELL).clamp(0, columns - 1 - 1e-3)
+        v = ((y - self.corner[1]) / CELL).clamp(0, rows - 1 - 1e-3)
         column, row = u.long(), v.long()
         fu, fv = u - column, v - row
         flat = self.heights.view(-1)
-        index = (lane * ROWS + row) * COLUMNS + column
+        index = (lane * rows + row) * columns + column
         low = flat[index] * (1 - fu) + flat[index + 1] * fu
-        high = flat[index + COLUMNS] * (1 - fu) + flat[index + COLUMNS + 1] * fu
+        high = flat[index + columns] * (1 - fu) + flat[index + columns + 1] * fu
         return low * (1 - fv) + high * fv
 
-    def level(self, lane, x) -> torch.Tensor:
+    def level(self, lane, x, y) -> torch.Tensor:
         """Height of the water surface, far below ground where there is none."""
-        column = ((x + BEHIND) / CELL).long().clamp(0, COLUMNS - 1)
-        return self.water[lane, column]
+        _, rows, columns = self.water.shape
+        column = ((x - self.corner[0]) / CELL).long().clamp(0, columns - 1)
+        row = ((y - self.corner[1]) / CELL).long().clamp(0, rows - 1)
+        return self.water[lane, row, column]
 
     def grip(self, lane, x) -> torch.Tensor:
         block = (x / BLOCK).long().clamp(0, self.grips.shape[1] - 1)
@@ -55,5 +62,6 @@ class Terrain:
 
     def landing(self, x: float, reach: float) -> torch.Tensor:
         """Highest ground of each lane within `reach` meters of `x`, in the middle."""
-        near = self.heights[:, ROWS // 2, abs(torch.from_numpy(X) - x) <= reach]
-        return near.amax(1)
+        _, rows, columns = self.heights.shape
+        places = self.corner[0] + CELL * torch.arange(columns)
+        return self.heights[:, rows // 2, abs(places - x) <= reach].amax(1)

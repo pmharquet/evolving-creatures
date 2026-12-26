@@ -9,6 +9,7 @@ import torch
 
 from creatures import BRANCHED, SIMPLE
 from evolving_creatures.course import make_course
+from evolving_creatures.meadow import make_meadow
 from evolving_creatures.recording import Recorder, make_replay
 
 ROOT = Path(__file__).parent.parent
@@ -19,13 +20,15 @@ DECISIONS = 300
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="needs an NVIDIA GPU")
 @pytest.mark.skipif(not VIEWERS, reason="build the viewer first: cargo build in viewer/")
 @pytest.mark.parametrize(
-    ("genome", "relief"), [(SIMPLE, False), (BRANCHED, True)], ids=["plane", "course"]
+    ("genome", "make"),
+    [(SIMPLE, None), (BRANCHED, make_course), (BRANCHED, make_meadow)],
+    ids=["plane", "course", "meadow"],
 )
-def test_the_viewer_draws_what_was_simulated(genome, relief, tmp_path):
+def test_the_viewer_draws_what_was_simulated(genome, make, tmp_path):
     from evolving_creatures.env import World
     from evolving_creatures.terrain import Terrain
 
-    course = make_course(1) if relief else None
+    course = make(1) if make else None
     env = World(genome, worlds=2, seed=1, terrain=Terrain([course]) if course else None)
     shift = env.origin[1].cpu().numpy()  # replays are in the frame of the course
     recorder, simulated = Recorder(env, DECISIONS), []

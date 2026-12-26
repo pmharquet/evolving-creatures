@@ -19,7 +19,7 @@ use rusqlite::{Connection, OpenFlags};
 use crate::{
     hud::{ACCENT, FAINT, INK, PANEL, text},
     live::Watch,
-    replay::Genome,
+    replay::{Genome, Unit},
     scene::CurrentReplay,
 };
 
@@ -460,13 +460,13 @@ pub fn draw(
         page.spawn((text(help, 12.0, FAINT), right));
         if let Some(creature) = tree.pointed {
             let filmed = watch.film(&tree.births[creature].id).is_some();
-            tell(page, &tree, creature, filmed);
+            tell(page, &tree, creature, filmed, watch.unit());
         }
     });
 }
 
 /// Who is under the pointer.
-fn tell(page: &mut ChildSpawnerCommands, tree: &Tree, creature: usize, filmed: bool) {
+fn tell(page: &mut ChildSpawnerCommands, tree: &Tree, creature: usize, filmed: bool, unit: Unit) {
     let birth = &tree.births[creature];
     let card = Vec2::new(230.0, 124.0);
     let at = tree.place(creature);
@@ -488,7 +488,7 @@ fn tell(page: &mut ChildSpawnerCommands, tree: &Tree, creature: usize, filmed: b
     };
     let edge = BorderColor::all(FAINT.with_alpha(0.3));
     page.spawn((node, BackgroundColor(PANEL.with_alpha(0.97)), edge)).with_children(|card| {
-        card.spawn(text(format!("{}    {:.2} m", birth.id, birth.score), 16.0, INK));
+        card.spawn(text(format!("{}    {}", birth.id, unit.write(birth.score)), 16.0, INK));
         let origin = match birth.parent {
             Some(parent) => {
                 format!("generation {}, child of {}", birth.generation, tree.births[parent].id)

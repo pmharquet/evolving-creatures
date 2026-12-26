@@ -8,7 +8,9 @@ from .body import PHYSICS_STEP
 from .brain import Brain, blank, inherit
 from .course import Course, make_course
 from .env import EPISODE_DECISIONS, World
+from .foraging import Foraging
 from .genome import Genome
+from .meadow import MEADOW, make_meadow
 from .ppo import PPO, ActorCritic, PPOConfig
 from .recording import Recorder
 from .sim import DECISION_TIME
@@ -25,6 +27,10 @@ REFLEX_DECISIONS = 400
 REFLEX_FINALISTS = 32
 REFLEX_STRENGTH = 3.0
 WINDOW = 250  # decisions; steady progress is judged over 5 s
+# How much a reward counts for each decision it is away. A corridor pays at every step, food only
+# after a detour: with the usual 0.99, which looks 2 s ahead, creatures stopped for good halfway
+# through their life. This looks 7 s ahead.
+FARSIGHTED = 0.997
 
 
 class Trainer:
@@ -126,32 +132,42 @@ def _senses(env, decisions: int, policy) -> torch.Tensor:
 
 @dataclass(frozen=True)
 class Score:
-    """How far each evaluation run went, second by second."""
+    """What each evaluation run was worth, second by second."""
 
-    traces: torch.Tensor  # (decision, run) distance in meters, frozen when a run ends
+    traces: torch.Tensor  # (decision, run) distance in meters, or meals; frozen when a run ends
     lengths: torch.Tensor  # decisions lived by each run
     energy: torch.Tensor  # joules spent by each run
     broken: int = 0  # runs stopped because the physics broke down
-    frames: torch.Tensor | None = None  # (decision, run, value), when recorded
+    meals: bool = False  # whether meals are counted, rather than meters
+    recorder: Recorder | None = None
 
     @property
-    def distances(self) -> torch.Tensor:
+    def results(self) -> torch.Tensor:
         return self.traces[-1]
 
     @property
-    def distance(self) -> float:
-        """The creature's score: the median distance."""
-        return self.distances.median().item()
+    def value(self) -> float:
+        """The creature's score."""
+        return self.after(len(self.traces))
+
+    def after(self, decisions: int) -> float:
+        """The score that the first decisions alone would give.
+
+        A lucky run can go very far, so meters are judged by their median. No run can eat much
+        more than the others, and the median of whole numbers hides progress: meals are averaged.
+        """
+        reached = self.traces[decisions - 1]
+        return (reached.mean() if self.meals else reached.median()).item()
 
     @property
-    def median_run(self) -> int:
-        """The run whose distance is the score."""
-        return self.distances.median(dim=0).indices.item()
+    def typical_run(self) -> int:
+        """The run closest to the score."""
+        return (self.results - self.value).abs().argmin().item()
 
     @property
     def forward_share(self) -> float:
-        """Share of runs that end ahead of where they started."""
-        return (self.distances > 0).float().mean().item()
+        """Share of runs that end ahead of where they started, or that found food."""
+        return (self.results > 0).float().mean().item()
 
     @property
     def steady_share(self) -> float:
@@ -163,7 +179,18 @@ class Score:
 
 
 def courses(seed: int, kinds: tuple[str, ...]) -> list[Course]:
-    return [make_course(seed * COURSES + i, kinds) for i in range(COURSES)]
+    seeds = range(seed * COURSES, (seed + 1) * COURSES)
+    if MEADOW in kinds:
+        return [make_meadow(s) for s in seeds]
+    return [make_course(s, kinds) for s in seeds]
+
+
+def world_of(genome: Genome, worlds: int, seed: int, kinds: tuple[str, ...], **options) -> World:
+    """A creature where it lives: in a meadow, on courses, or on endless flat ground."""
+    terrain = Terrain(courses(seed, kinds)) if kinds else None
+    if MEADOW in kinds:
+        return Foraging(genome, worlds, seed, terrain=terrain, **options)
+    return World(genome, worlds, seed, terrain=terrain, **options)
 
 
 @torch.no_grad()
@@ -176,13 +203,13 @@ def evaluate(
     step: float = PHYSICS_STEP,
     kinds: tuple[str, ...] = (),
 ) -> Score:
-    """Median distance on unseen courses made of these kinds of blocks, or on flat ground."""
+    """Score on unseen courses made of these kinds of blocks, in unseen meadows, or on flat
+    ground."""
     model = brain.model().cuda()
-    ground = Terrain(courses(seed, kinds)) if kinds else None
-    env = World(genome, EVALUATION_WORLDS, seed, step, ground)
+    env = world_of(genome, EVALUATION_WORLDS, seed, kinds, step=step)
     alive = torch.ones(env.worlds, dtype=torch.bool, device="cuda")
     lengths = torch.zeros(env.worlds, dtype=torch.int64, device="cuda")
-    distance = torch.zeros(env.worlds, device="cuda")
+    result = torch.zeros(env.worlds, device="cuda")
     traces = torch.zeros(decisions, env.worlds, device="cuda")
     spent = torch.zeros(env.worlds, device="cuda")
     broken = torch.zeros(env.worlds, dtype=torch.bool, device="cuda")
@@ -191,17 +218,16 @@ def evaluate(
         _, done = env.step(model.act(env.sense()))
         if recorder:
             recorder.capture(t)
-        distance = torch.where(alive, env.distance, distance)
+        result = torch.where(alive, env.result, result)
         spent += torch.where(alive, env.power * DECISION_TIME, 0.0)
         lengths += alive
         broken |= alive & env.broken
         alive &= ~done
-        traces[t] = distance
+        traces[t] = result
         if t % WINDOW == WINDOW - 1 and not alive.any():
-            traces[t:] = distance
+            traces[t:] = result
             break
-    frames = recorder.frames if recorder else None
-    return Score(traces, lengths, spent, int(broken.sum()), frames)
+    return Score(traces, lengths, spent, int(broken.sum()), MEADOW in kinds, recorder)
 
 
 def live(
@@ -215,9 +241,9 @@ def live(
 ) -> Brain:
     """Train for one life, from the parent's brain or from a blank one."""
     torch.manual_seed(seed)
-    ground = Terrain(courses(seed, kinds)) if kinds else None
-    env = World(genome, WORLDS, seed, terrain=ground, start_blocks=START_BLOCKS, patient=False)
-    config = config or PPOConfig()
+    starts = 1 if MEADOW in kinds else START_BLOCKS
+    env = world_of(genome, WORLDS, seed, kinds, start_blocks=starts, patient=False)
+    config = config or (PPOConfig(gamma=FARSIGHTED) if MEADOW in kinds else PPOConfig())
     if parent:
         model = inherit(parent, env.wiring)
     else:

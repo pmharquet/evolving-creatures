@@ -335,18 +335,23 @@ def _touch(
             wp.atomic_or(overflow_out, world, wp.static(int(OverflowType.NARROWPHASE)))
 
 
+def boxes(model: mujoco.MjModel) -> wp.array:
+    """Every block of a body."""
+    found = []
+    for geom in range(model.ngeom):
+        if model.geom_type[geom] == mujoco.mjtGeom.mjGEOM_BOX:
+            box = Box()
+            box.geom, box.half = geom, wp.vec3(*model.geom_size[geom])
+            found.append(box)
+    return wp.array(found, dtype=Box, device="cuda:0")
+
+
 class ReliefContacts:
     """Adds the contacts of every block with the relief to those MuJoCo Warp found."""
 
     def __init__(self, model: mujoco.MjModel, relief: Relief):
         self.relief, ground = relief, model.geom("ground")
-        found = []
-        for geom in range(model.ngeom):
-            if model.geom_type[geom] == mujoco.mjtGeom.mjGEOM_BOX:
-                box = Box()
-                box.geom, box.half = geom, wp.vec3(*model.geom_size[geom])
-                found.append(box)
-        self.boxes = wp.array(found, dtype=Box, device="cuda:0")
+        self.boxes = boxes(model)
         self.ground, self.condim = ground.id, int(ground.condim[0])
         self.solref, self.solimp = wp.vec2(*ground.solref), vec5(*ground.solimp)
 

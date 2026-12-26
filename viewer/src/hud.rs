@@ -9,7 +9,7 @@ use crate::{
     live::{Champion, Watch},
     muscle,
     playback::Playback,
-    replay::{Genome, Pose},
+    replay::{Genome, Pose, Unit},
     scene::{CurrentReplay, Marks, OfReplay, Orbiting, Shown, View},
     tree::Tree,
 };
@@ -30,6 +30,7 @@ const HELP: &str = "Space play    Left/Right frame    Up/Down speed    Home rest
 #[derive(Component, Clone, Copy, PartialEq)]
 pub enum Live {
     Distance,
+    Meals,
     Speed,
     Energy,
     Ground,
@@ -159,9 +160,17 @@ pub fn spawn_card(mut commands: Commands, replay: Res<CurrentReplay>) {
             });
         };
         let score = &header.score;
-        line(&format!("Score, median of {}", score.runs), format!("{:.2} m", score.distance), None);
+        let (unit, runs) = (header.unit(), score.runs);
+        let label = match unit {
+            Unit::Meters => format!("Score, median of {runs}"),
+            Unit::Meals => format!("Score, mean of {runs}"),
+        };
+        line(&label, unit.write(score.value), None);
         line("Weight", format!("{:.2} kg", header.mass), None);
-        line("Distance", String::new(), Some(Live::Distance));
+        match unit {
+            Unit::Meters => line("Distance", String::new(), Some(Live::Distance)),
+            Unit::Meals => line("Meals", String::new(), Some(Live::Meals)),
+        }
         line("Speed", String::new(), Some(Live::Speed));
         if replay.0.course.is_some() {
             line("Ground", String::new(), Some(Live::Ground));
@@ -277,7 +286,7 @@ pub fn list_generations(
     };
     let column = |width| Node { width: px(width), ..default() };
     let score = |champion: &Champion, size, ink| {
-        let score = text(format!("{:.2} m", champion.score), size, ink);
+        let score = text(champion.unit.write(champion.score), size, ink);
         (score, TextLayout::justify(Justify::Right), column(68))
     };
     commands.spawn((Generations, panel(list))).with_children(|list| {
@@ -466,13 +475,19 @@ pub fn update(
     for (live, mut text) in &mut texts {
         let content = match live {
             Live::Distance => format!("{:.2} m", replay.distance(pose)),
+            Live::Meals => {
+                format!("{} of {}", replay.meals(playback.position as usize), replay.food().len())
+            }
             Live::Speed => {
-                format!("{:.2} m/s", speed(&replay.pose(playback.position - 50.0), pose, &playback))
+                let before = replay.pose(playback.position - 50.0);
+                format!("{:.2} m/s", speed(&before, pose, &playback, replay.header.unit()))
             }
             Live::Energy => format!("{:.0} of {:.0} J", pose.energy.max(0.0), replay.header.energy),
-            Live::Ground => {
-                replay.course.as_ref().map_or("", |c| c.kind(pose.center.x)).to_string()
-            }
+            Live::Ground => replay
+                .course
+                .as_ref()
+                .map_or("", |c| c.kind(pose.center.x, pose.center.y))
+                .to_string(),
             Live::Clock => format!("{:.2} / {:.1} s", playback.seconds(), playback.duration()),
             Live::Pace => format!("x{}", playback.speed()),
             Live::PlayButton => if playback.playing { "Pause" } else { "Play" }.into(),
@@ -493,10 +508,13 @@ pub fn update(
     }
 }
 
-/// Mean forward speed over the last second, since the raw one jumps at every stroke.
-fn speed(before: &Pose, now: &Pose, playback: &Playback) -> f32 {
+/// Mean speed over the last second, since the raw one jumps at every stroke: forward on a course,
+/// whatever the direction in a meadow.
+fn speed(before: &Pose, now: &Pose, playback: &Playback, unit: Unit) -> f32 {
     let seconds = playback.seconds().min(1.0) as f32;
-    if seconds > 0.0 { (now.center.x - before.center.x) / seconds } else { 0.0 }
+    let way = (now.center - before.center).truncate();
+    let covered = if unit == Unit::Meals { way.length() } else { way.x };
+    if seconds > 0.0 { covered / seconds } else { 0.0 }
 }
 
 #[cfg(test)]
