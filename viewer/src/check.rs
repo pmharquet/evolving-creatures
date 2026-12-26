@@ -10,7 +10,7 @@ use crate::{
 
 /// For every recorded frame, the world placement of what is drawn, brought back to the
 /// simulator's axes. Little-endian f32 values, per frame: position then quaternion (w, x, y, z)
-/// of each segment, both ends of each muscle, and the center of mass.
+/// of each block, the points each muscle goes through, and the center of mass.
 ///
 /// This goes through the same systems and transform tree as the window, not through the file,
 /// so comparing it with the simulator checks the whole chain.
@@ -34,29 +34,25 @@ pub fn drawn_poses(replay: Replay) -> Vec<u8> {
         let stage = *world.query_filtered::<&GlobalTransform, With<Stage>>().single(world).unwrap();
         let back = stage.affine().inverse();
         let mut parts: Vec<_> = world.query::<(&Part, &GlobalTransform)>().iter(world).collect();
-        parts.sort_by_key(|(part, _)| match part {
-            Part::Segment(i) => (0, *i),
-            Part::Muscle { index, .. } => (1, *index),
-            Part::Center => (2, 0),
-            Part::Plumb => (3, 0),
-        });
+        parts.retain(|(part, _)| order(part).is_some());
+        parts.sort_by_key(|(part, _)| order(part));
         for (part, drawn) in parts {
-            let drawn = back * drawn.affine();
-            let (scale, rotation, position) = drawn.to_scale_rotation_translation();
-            let values = match part {
-                Part::Segment(_) => {
-                    let q = rotation;
-                    [&position.to_array()[..], &[q.w, q.x, q.y, q.z]].concat()
-                }
-                Part::Muscle { .. } => {
-                    let half = rotation * Vec3::Y * scale.y / 2.0;
-                    [(position - half).to_array(), (position + half).to_array()].concat()
-                }
-                Part::Center => position.to_array().to_vec(),
-                Part::Plumb => continue,
-            };
+            let (_, q, position) = (back * drawn.affine()).to_scale_rotation_translation();
+            let mut values = position.to_array().to_vec();
+            if matches!(part, Part::Block(_)) {
+                values.extend([q.w, q.x, q.y, q.z]);
+            }
             output.extend(values.iter().flat_map(|v| v.to_le_bytes()));
         }
     }
     output
+}
+
+fn order(part: &Part) -> Option<(usize, usize)> {
+    match part {
+        Part::Block(i) => Some((0, *i)),
+        Part::Stop(i) => Some((1, *i)),
+        Part::Center => Some((2, 0)),
+        _ => None,
+    }
 }

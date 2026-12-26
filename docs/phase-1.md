@@ -3,6 +3,13 @@
 **Criterion met.** The ancestor, two segments and one muscle, moves forward steadily on flat
 ground. Six brains trained from scratch with six seeds all reach it.
 
+> Creatures are made of blocks since [phase 3](phase-3.md), and the ancestor is gone. This page
+> describes the first version, up to commit 9eff1f2.
+>
+> Phase 3 found that friction was too weak along diagonals, and that this gait lived off it.
+> With exact friction the criterion still holds, at 2.07 to 2.85 m: see
+> [Phase 3](phase-3.md#a-flaw-in-phase-1). The numbers below are the original ones.
+
 "Steadily" was defined before tuning, on 64 starts of 60 s never seen in training: at least
 95% of runs end ahead of their start, and at least 90% of 5 s windows move forward.
 
@@ -43,7 +50,8 @@ must hold its course.
 ## Checks against cheating
 
 - **Finer physics**: in plain MuJoCo with a 1 ms step instead of 5 ms, the six brains cover
-  1.0 to 1.3 m in 20 s, the same pace.
+  1.0 to 1.3 m in 20 s, the same pace. A finer step could not reveal the friction flaw, which
+  both engines share.
 - **Rolling**: a straight body pushed at 1 m/s rolled 60 m for free. The ground now resists
   rolling, and the same push stops after about a meter.
 - **Tilted births**: a perfectly upright start let bodies balance on edge, which never happens

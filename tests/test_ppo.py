@@ -13,7 +13,7 @@ def test_gae_stops_at_the_end_of_an_episode():
 
 def test_ppo_learns_to_copy_its_observation():
     torch.manual_seed(0)
-    model = ActorCritic(obs=1, state=1, actions=1, brains=0)
+    model = ActorCritic(obs=1, state=1, actions=1)
     ppo = PPO(model, PPOConfig(lr=3e-3))
 
     def error() -> float:
@@ -29,3 +29,21 @@ def test_ppo_learns_to_copy_its_observation():
         rewards = -(actions - obs[:8]).square().squeeze(-1)
         ppo.update(obs[:8], obs, actions, rewards, torch.ones(8, 256))
     assert error() < before / 3
+
+
+def test_the_first_lesson_does_not_erase_a_strong_reflex():
+    def moved(config: PPOConfig) -> float:
+        torch.manual_seed(0)
+        model = ActorCritic(obs=5, state=5, actions=1)
+        model.actor[-1].weight.data.mul_(3000)  # orders about ten times full effort
+        obs = torch.randn(9, 512, 5)
+        with torch.no_grad():
+            before, std = model.act(obs[:8]), model.log_std.exp()
+            actions = before + std * torch.randn_like(before)
+        rewards = -(actions - before).squeeze(-1)
+        PPO(model, config).update(obs[:8], obs, actions, rewards, torch.zeros(8, 512))
+        with torch.no_grad():
+            return ((model.act(obs[:8]) - before) / std).square().mean().item() / 2
+
+    assert moved(PPOConfig()) < 0.5
+    assert moved(PPOConfig(first_lr=1e-3, stride=1e9)) > 5  # what a fixed rate does

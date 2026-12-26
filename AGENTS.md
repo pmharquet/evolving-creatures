@@ -16,16 +16,39 @@ The agent maintains this list itself; it does not wait to be asked.
 
 How UI text and docs read. Write the English source.
 
+- Keep phase progress out of `README.md`; it belongs in `docs/phase-N.md`. Why: the user had that section removed. (#4)
+
+## Discovery
+
+- Treat the user's ideas as leads, not orders: weigh them against others, say what you would do and why, and agree on it before coding. Why: a redesign was started from a passing remark, without any thought of its own. (#6)
+- Shape the world and what creatures can sense, never the creatures: no rule may favor a body plan or a gait. Why: the goal is to discover varied species, not to design them. (#6)
+- When something goes wrong, look for the cause it shares with earlier fixes and remove those fixes, rather than add one more rule. Why: forced symmetry led to mirrored brains, which then cut the brain of every lopsided child in half, and asymmetry looked useless. (#6)
+- Before calling a kind of body bad, check that its brain was inherited whole: a creature must do as well untrained as the one it copies. Why: a champion fell from 5.58 to 0.41 m when only the mirroring of its brain was dropped. (#6)
+- Keep bodies to blocks, bones, muscles and three senses (eye, balance, touch); any other kind of part needs the user's agreement first. Why: organs piled up until the user no longer saw their project in it. (#6)
+- Evolve in one scenery per run, without islands or species quotas; change the scenery to get other animals. Why: the user wants an environment and rules, then to see what comes out. (#6)
+- Look at a render next to the reference picture before showing it: pale blocks, blue bones, red muscles along the bones. Why: the user found earlier renders careless and parts placed at random. (#6)
+
 ## Simulation and measurements
 
 - Cast eye rays with `GroundRays`, never with MuJoCo Warp's `rangefinder` on a heightfield. Why: the rangefinder took 28 of the 31 ms of a decision. (#1)
 - Make PyTorch use Warp's CUDA stream (as `BatchSim` does) before sharing arrays between them. Why: on separate streams they race and read half-written state. (#1)
 - Run one GPU speed measurement at a time, and check that learning and movement are real before trusting it. Why: parallel runs understated speed several times over, and a flat reward went unnoticed at first. (#1)
 - Judge a gait or a body on the median of at least 64 starts, never on the best of a search. Why: a reflex picked among 2,048 showed 0.257 m/s, but 0.058 over 256 starts. (#2)
+- Look at how scores spread before quoting a median, and split groups that have nothing in common. Why: a mixed sample of 24 children made inheritance look useless, when it is worth four times a blank brain as long as muscles stay the same. (#6)
 - Replay any new gait with `replay` at a 1 ms step before trusting it. Why: creatures exploit physics flaws, and training runs a coarse 5 ms step. (#2)
 - Give every new ground rolling resistance, as `GROUND` does. Why: without it, a straight body pushed once rolls 60 m for free. (#2)
+- Get contacts with relief from `ReliefContacts`, never from MuJoCo Warp's heightfield. Why: its contacts are tilted even on level ground, and a gait lost two thirds of its speed there. (#6)
+- Compare any new ground, once level, with the plane: same contacts, same distance. Why: that is how the tilted contacts were found. (#6)
+- Keep `cone="elliptic"` in every physics model. Why: MuJoCo's default pyramid makes friction uneven by direction, and the first gait lived off that flaw. (#5)
+- House every organ that has a volume inside a segment (`housing.py`), and let evolution decide whether organs share one; only skin and fins stay outside. Why: the user wants organs in the body, not stuck on it. (#5)
+- After changing how brains learn, check on several mutated bodies that learning ends above the reflex it started from. Why: a fixed learning rate erased strong reflexes at the first update, unseen on the ancestor. (#5)
+- Follow the center of mass to see where a creature goes, never one segment. Why: a leg that folds looked like a creature that turns. (#6)
 - Look up bodies and actuators by name (`model.body(id)`), never by their rank in the genome. Why: MuJoCo lists segments depth first, so replays swapped two limbs. (#3)
 - Test anything that handles bodies on a branched one, not only the ancestor. Why: with two segments, every order is the right one. (#3)
+- Check learning on `creatures/quadruped.json` before blaming bodies. Why: random founders that learned nothing hid four flaws of training. (#6)
+- Judge a reflex after the first 2 s of its life. Why: the winners otherwise throw themselves forward at birth, then lie down: the quadruped covered 0.8 m in 60 s that way, and 7 m or more this way. (#6)
+- Size muscles by their torque against the weight of the whole body, never by force alone. Why: muscles that hug bones have a lever of 2 cm, and founders could not lift themselves. (#6)
+- Create no tensor and pass no Python list as an index inside `World.step`, `World.sense` or `Recorder.capture`. Why: each copy to the GPU waits for all its work to end, which cost 40% of the time. (#6)
 
 ## Git workflow
 

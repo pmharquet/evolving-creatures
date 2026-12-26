@@ -1,6 +1,6 @@
 """Train blank brains for one creature and score them.
 
-uv run python -m evolving_creatures.train creatures/ancestor.json --seeds 0 1 2
+uv run python -m evolving_creatures.train creatures/quadruped.json --seeds 0 1 2
 """
 
 import argparse
@@ -8,11 +8,10 @@ import json
 import time
 from pathlib import Path
 
-import torch
 import warp as wp
 
 from .genome import Genome
-from .recording import make_replay
+from .life import save_median
 from .replay import replay
 from .training import EVALUATION_SEED, evaluate, live
 
@@ -48,11 +47,8 @@ def main() -> None:
         }
         folder = args.output / f"{genome.id}-{seed}"
         folder.mkdir(parents=True, exist_ok=True)
-        torch.save(brain.state_dict(), folder / "brain.pt")
-        run = score.median_run
-        frames = score.frames[: score.lengths[run], run].cpu().numpy()
-        shown = {"distance": score.distance, "runs": len(score.distances)}
-        make_replay(genome, frames, EVALUATION_SEED, shown).save(folder / "median.replay")
+        brain.save(folder / "brain.pt")
+        save_median(genome, score, EVALUATION_SEED, folder / "median.replay")
         (folder / "genome.json").write_text(genome.to_json(), encoding="utf-8")
         # Plain MuJoCo with a five times finer step: a gait that only works in the
         # training physics would fall apart here.

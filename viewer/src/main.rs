@@ -5,6 +5,7 @@
 //!     viewer FILE --poses OUT.bin        what the viewer would draw, frame by frame
 
 mod check;
+mod course;
 mod hud;
 mod playback;
 mod replay;

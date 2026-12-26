@@ -25,8 +25,8 @@ from bodies import (
 )
 
 from evolving_creatures.eyes import GroundRays
-from evolving_creatures.ppo import PPOConfig
-from evolving_creatures.sim import SUBSTEPS, BatchSim, rotate
+from evolving_creatures.ppo import ActorCritic, PPOConfig
+from evolving_creatures.sim import BatchSim, rotate
 from evolving_creatures.training import Trainer
 
 DECISION_TIME = 0.02
@@ -57,7 +57,9 @@ class Env:
             self.fixed_power += 0.5 * body.eyes + 0.1 + 0.05 * segments  # eyes, ear, skin
             heights = torch.tensor(model.hfield_data, device="cuda", dtype=torch.float32)
             heights = heights.reshape(model.hfield_nrow[0], -1) * RELIEF_HEIGHT
-            self.rays = GroundRays(heights, RELIEF_HALF_SIZE)
+            self.rays = GroundRays(
+                heights[None], RELIEF_CELL, (-RELIEF_HALF_SIZE, -RELIEF_HALF_SIZE)
+            )
             self.eyes = [model.site(f"eye{i}").id for i in range(body.eyes)]
             self.fan = torch.tensor(eye_rays(), device="cuda", dtype=torch.float32)
             # Highest point under the body, so that no creature starts inside a bump.
@@ -100,7 +102,7 @@ class Env:
             eyes.expand(-1, -1, len(self.fan), -1), self.fan.expand(*eyes.shape[:2], -1, -1)
         )
         origins = self.sim.site_position[:, self.eyes, None].expand_as(directions)
-        return self.rays.cast(origins, directions).flatten(1)
+        return self.rays.cast(origins.flatten(1, 2), directions.flatten(1, 2))[0]
 
     def step(self, action: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         s = self.sim
@@ -164,7 +166,9 @@ def measure(segments: int, relief: bool, worlds: int, seconds: float, agitated: 
     free = wp.get_device("cuda:0").free_memory
     start = clock()
     env = Env(segments, relief, worlds, agitated)
-    trainer = Trainer(env, BODIES[segments].brains, PHASE_0)
+    obs, state = env.observe()
+    brain = ActorCritic(obs.shape[1], state.shape[1], env.actions)
+    trainer = Trainer(env, brain, PHASE_0)
     trainer.iterate()
     setup = clock() - start
     trainer.iterate()
@@ -181,7 +185,7 @@ def measure(segments: int, relief: bool, worlds: int, seconds: float, agitated: 
     start = clock()
     for _ in range(100):
         env.sim.step()
-    physics = 100 * SUBSTEPS * worlds / (clock() - start)
+    physics = 100 * env.sim.substeps * worlds / (clock() - start)
     memory = free - wp.get_device("cuda:0").free_memory
 
     # Evaluation runs far fewer worlds, but every decision of the 60 s.

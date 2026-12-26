@@ -2,12 +2,15 @@
 //!
 //! Everything stays in the simulator's axes: x forward, y left, z up.
 
-use std::{collections::HashMap, fmt, fs, path::Path};
+use std::{fmt, fs, path::Path};
 
 use bevy::math::{Quat, Vec3};
 use serde::Deserialize;
 
-const MAGIC: &[u8; 8] = b"EVOPLAY1";
+use crate::course::{Course, Layout};
+
+pub const RAYS: usize = 8;
+const MAGIC: &[u8; 8] = b"EVOPLAY3";
 
 #[derive(Debug, Deserialize)]
 pub struct Header {
@@ -15,8 +18,15 @@ pub struct Header {
     pub frame_rate: f64,
     pub mass: f32,
     pub energy: f32,
-    /// Where each organ sits, by organ id: two points for a muscle, one for the others.
-    pub anchors: HashMap<String, Vec<Anchor>>,
+    /// Between a joint and the block it holds, in meters.
+    pub gap: f32,
+    /// Both ends of each straight piece of bone.
+    pub bones: Vec<[Spot; 2]>,
+    /// The four points that each muscle goes through, the joint being in the middle.
+    pub muscles: Vec<[Spot; 4]>,
+    pub eyes: Vec<Eye>,
+    /// None on endless flat ground.
+    pub course: Option<Layout>,
     pub score: Score,
 }
 
@@ -25,28 +35,42 @@ pub struct Genome {
     pub id: String,
     pub parent: Option<String>,
     pub generation: u32,
-    pub segments: Vec<Segment>,
-    pub organs: Vec<Organ>,
+    pub blocks: Vec<Block>,
+    pub muscles: Vec<Muscle>,
+    pub senses: Vec<Sense>,
+}
+
+/// It lies along its own x axis, from its joint.
+#[derive(Debug, Deserialize)]
+pub struct Block {
+    pub size: [f32; 3],
 }
 
 #[derive(Debug, Deserialize)]
-pub struct Segment {
-    pub length: f32,
-    pub radius: f32,
+pub struct Muscle {
+    pub force: f32,
 }
 
 #[derive(Debug, Deserialize)]
-pub struct Organ {
-    pub id: String,
+pub struct Sense {
     #[serde(rename = "type")]
     pub kind: String,
-    pub force: Option<f32>,
 }
 
+/// A place that moves with a block.
 #[derive(Debug, Clone, Copy, Deserialize)]
-pub struct Anchor {
-    pub segment: usize,
+pub struct Spot {
+    pub block: usize,
     pub position: [f32; 3],
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Eye {
+    #[serde(flatten)]
+    pub spot: Spot,
+    /// Directions, seen from the block.
+    pub outward: [f32; 3],
+    pub rays: Vec<[f32; 3]>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -58,15 +82,18 @@ pub struct Score {
 /// The creature at one instant.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Pose {
-    pub segments: Vec<(Vec3, Quat)>,
+    pub blocks: Vec<(Vec3, Quat)>,
     pub activations: Vec<f32>,
     pub energy: f32,
     pub center: Vec3,
+    /// For each ray of each eye, how far it goes and whether it ends on water.
+    pub sights: Vec<(f32, bool)>,
 }
 
 #[derive(Debug)]
 pub struct Replay {
     pub header: Header,
+    pub course: Option<Course>,
     poses: Vec<Pose>,
 }
 
@@ -85,12 +112,6 @@ fn error<T>(message: impl Into<String>) -> Result<T, ReplayError> {
     Err(ReplayError(message.into()))
 }
 
-impl Genome {
-    pub fn muscles(&self) -> impl Iterator<Item = &Organ> {
-        self.organs.iter().filter(|o| o.kind == "muscle")
-    }
-}
-
 impl Replay {
     pub fn load(path: &Path) -> Result<Self, ReplayError> {
         let bytes = fs::read(path)
@@ -105,20 +126,33 @@ impl Replay {
         let Some((size, rest)) = rest.split_first_chunk::<4>() else {
             return error("the file is cut short");
         };
-        let Some((json, frames)) = rest.split_at_checked(u32::from_le_bytes(*size) as usize) else {
+        let Some((json, mut frames)) = rest.split_at_checked(u32::from_le_bytes(*size) as usize)
+        else {
             return error("the file is cut short");
         };
         let header: Header =
             serde_json::from_slice(json).map_err(|e| ReplayError(format!("bad header: {e}")))?;
         check(&header)?;
 
-        let (segments, muscles) = (header.genome.segments.len(), header.genome.muscles().count());
-        let frame_bytes = 4 * (7 * segments + muscles + 4);
+        let mut course = None;
+        if let Some(layout) = &header.course {
+            let (cells, columns) = (layout.rows * layout.columns, layout.columns);
+            let Some((ground, rest)) = frames.split_at_checked(4 * (cells + columns)) else {
+                return error("the file is cut short");
+            };
+            let mut heights = floats(ground);
+            let water = heights.split_off(cells);
+            course = Some(Course { layout: layout.clone(), heights, water });
+            frames = rest;
+        }
+
+        let (blocks, muscles) = (header.genome.blocks.len(), header.muscles.len());
+        let frame_bytes = 4 * (7 * blocks + muscles + 4 + 2 * RAYS * header.eyes.len());
         if frames.is_empty() || !frames.len().is_multiple_of(frame_bytes) {
             return error("the file is cut short");
         }
-        let poses = frames.chunks_exact(frame_bytes).map(|f| read_pose(f, segments, muscles));
-        Ok(Self { poses: poses.collect(), header })
+        let poses = frames.chunks_exact(frame_bytes).map(|f| read_pose(f, blocks, muscles));
+        Ok(Self { poses: poses.collect(), course, header })
     }
 
     pub fn frames(&self) -> &[Pose] {
@@ -141,7 +175,7 @@ impl Replay {
         let to = &self.poses[index + 1];
         let mix = |a: f32, b: f32| a + (b - a) * share;
         Pose {
-            segments: std::iter::zip(&from.segments, &to.segments)
+            blocks: std::iter::zip(&from.blocks, &to.blocks)
                 .map(|(a, b)| (a.0.lerp(b.0, share), a.1.slerp(b.1, share)))
                 .collect(),
             activations: std::iter::zip(&from.activations, &to.activations)
@@ -149,6 +183,8 @@ impl Replay {
                 .collect(),
             energy: mix(from.energy, to.energy),
             center: from.center.lerp(to.center, share),
+            // What a ray meets jumps from one thing to another: no blending.
+            sights: from.sights.clone(),
         }
     }
 
@@ -159,25 +195,34 @@ impl Replay {
 }
 
 fn check(header: &Header) -> Result<(), ReplayError> {
-    let segments = header.genome.segments.len();
-    if segments == 0 || header.frame_rate <= 0.0 {
+    let blocks = header.genome.blocks.len();
+    if blocks == 0 || header.frame_rate <= 0.0 {
         return error("bad header: nothing to play");
     }
-    for organ in &header.genome.organs {
-        let expected = if organ.kind == "muscle" { 2 } else { 1 };
-        let anchors = header.anchors.get(&organ.id).map_or(&[][..], Vec::as_slice);
-        if anchors.len() != expected || anchors.iter().any(|a| a.segment >= segments) {
-            return error(format!("bad header: organ {} is attached to nothing", organ.id));
-        }
+    if header.muscles.len() != header.genome.muscles.len() {
+        return error("bad header: some muscles go nowhere");
+    }
+    let mut spots = (header.bones.iter().flatten())
+        .chain(header.muscles.iter().flatten())
+        .chain(header.eyes.iter().map(|eye| &eye.spot));
+    if spots.any(|spot| spot.block >= blocks) {
+        return error("bad header: a part is attached to nothing");
+    }
+    if header.eyes.iter().any(|eye| eye.rays.len() != RAYS) {
+        return error("bad header: an eye has no rays");
     }
     Ok(())
 }
 
-fn read_pose(bytes: &[u8], segments: usize, muscles: usize) -> Pose {
-    let v: Vec<f32> = bytes.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect();
-    let (body, rest) = v.split_at(7 * segments);
+fn floats(bytes: &[u8]) -> Vec<f32> {
+    bytes.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect()
+}
+
+fn read_pose(bytes: &[u8], blocks: usize, muscles: usize) -> Pose {
+    let v = floats(bytes);
+    let (body, rest) = v.split_at(7 * blocks);
     Pose {
-        segments: body
+        blocks: body
             .as_chunks::<7>()
             .0
             .iter()
@@ -187,6 +232,12 @@ fn read_pose(bytes: &[u8], segments: usize, muscles: usize) -> Pose {
         activations: rest[..muscles].to_vec(),
         energy: rest[muscles],
         center: Vec3::from_slice(&rest[muscles + 1..]),
+        sights: rest[muscles + 4..]
+            .as_chunks::<{ 2 * RAYS }>()
+            .0
+            .iter()
+            .flat_map(|eye| (0..RAYS).map(|i| (eye[i], eye[RAYS + i] > 0.5)))
+            .collect(),
     }
 }
 
@@ -195,11 +246,11 @@ pub mod tests {
     use super::*;
 
     const HEADER: &str = r#"{"genome": {"id": "t", "parent": null, "generation": 2, "heading": 0,
-        "segments": [{"id": "a", "length": 0.4, "radius": 0.05, "parent": null, "joint": null}],
-        "organs": [{"id": "r", "type": "reserve", "mass": 0.3}]},
-        "course_seed": 7, "frame_rate": 50, "mass": 0.8, "energy": 1000,
-        "anchors": {"r": [{"segment": 0, "position": [0.2, 0, 0.05]}]},
-        "score": {"distance": 1.5, "runs": 64}}"#;
+        "blocks": [{"id": "a", "size": [0.4, 0.1, 0.1], "parent": null, "joint": null}],
+        "muscles": [], "senses": [{"id": "b", "block": "a", "type": "balance"}]},
+        "seed": 7, "course": null, "frame_rate": 50, "mass": 0.8, "energy": 1000, "gap": 0.01,
+        "bones": [[{"block": 0, "position": [0, 0, 0]}, {"block": 0, "position": [0.3, 0, 0]}]],
+        "muscles": [], "eyes": [], "score": {"distance": 1.5, "runs": 64}}"#;
 
     fn file(header: &str, frames: &[f32]) -> Vec<u8> {
         let mut bytes = MAGIC.to_vec();
@@ -209,7 +260,7 @@ pub mod tests {
         bytes
     }
 
-    /// Two frames: the segment moves 1 m forward and turns a quarter turn left.
+    /// Two frames: the block moves 1 m forward and turns a quarter turn left.
     pub fn sample() -> Replay {
         let half = std::f32::consts::FRAC_1_SQRT_2;
         let first = [0.0, 0.0, 0.1, 1.0, 0.0, 0.0, 0.0, 900.0, 0.2, 0.0, 0.1];
@@ -229,16 +280,41 @@ pub mod tests {
     #[test]
     fn positions_between_frames_are_blended() {
         let pose = sample().pose(0.5);
-        assert_eq!(pose.segments[0].0, Vec3::new(0.5, 0.0, 0.1));
-        let forward = pose.segments[0].1 * Vec3::X;
+        assert_eq!(pose.blocks[0].0, Vec3::new(0.5, 0.0, 0.1));
+        let forward = pose.blocks[0].1 * Vec3::X;
         assert!((forward.x - forward.y).abs() < 1e-6 && forward.x > 0.7);
         assert_eq!(pose.energy, 850.0);
     }
 
     #[test]
     fn quaternions_are_read_w_first() {
-        let turned = sample().pose(1.0).segments[0].1 * Vec3::X;
+        let turned = sample().pose(1.0).blocks[0].1 * Vec3::X;
         assert!((turned - Vec3::Y).length() < 1e-6);
+    }
+
+    #[test]
+    fn the_course_and_what_eyes_see_are_read() {
+        let rays = ["[0, 0, 1]"; RAYS].join(",");
+        let eye = format!(
+            "\"eyes\": [{{\"block\": 0, \"position\": [0, 0, 0], \"outward\": [0, 0, 1],
+              \"rays\": [{rays}]}}]"
+        );
+        let header = HEADER.replace("\"eyes\": []", &eye).replace(
+            "\"course\": null",
+            "\"course\": {\"rows\": 2, \"columns\": 3, \"cell\": 0.1, \"corner\": [0, 0],
+                  \"corridor\": 4, \"block\": 10, \"kinds\": [\"flat\"]}",
+        );
+        let mut values = vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0, -1000.0, 0.5, -1000.0];
+        values.extend([0.0; 11]);
+        values.extend((0..8).map(|i| i as f32)); // distances
+        values.extend([0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]); // the second ray meets water
+        let replay = Replay::parse(&file(&header, &values)).unwrap();
+        let course = replay.course.as_ref().unwrap();
+        assert_eq!((course.heights[5], course.water[1]), (6.0, 0.5));
+        let sights = &replay.frames()[0].sights;
+        assert_eq!((sights.len(), sights[1], sights[7]), (RAYS, (1.0, true), (7.0, false)));
+        let blind = header.replace(&rays, "[0, 0, 1]");
+        assert!(Replay::parse(&file(&blind, &values)).unwrap_err().0.contains("no rays"));
     }
 
     #[test]
@@ -249,7 +325,7 @@ pub mod tests {
         assert_eq!(refused(&good[..good.len() - 1]), "the file is cut short");
         assert_eq!(refused(&good[..40]), "the file is cut short");
         assert_eq!(refused(&file(HEADER, &[])), "the file is cut short");
-        let lost = HEADER.replace("\"segment\": 0", "\"segment\": 5");
-        assert!(refused(&file(&lost, &[0.0; 11])).contains("organ r is attached to nothing"));
+        let lost = HEADER.replace("\"block\": 0", "\"block\": 5");
+        assert!(refused(&file(&lost, &[0.0; 11])).contains("attached to nothing"));
     }
 }
