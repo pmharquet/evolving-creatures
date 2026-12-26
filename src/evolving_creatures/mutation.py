@@ -32,6 +32,12 @@ FOUNDER_BLOCKS = (2, 7)  # how many a random body may start with
 FOUNDER_SENSES = (1, 3)
 NEW_SIZE = ((0.10, 0.45), (0.05, 0.22), (0.05, 0.22))  # m; length, width, height
 SIZE = ((0.05, 1.0), (0.03, 0.4), (0.03, 0.4))
+# How large a new block is, next to those of founders. At full size it jammed or weighed down the
+# gait it joined: of 32 children none came near its parent, against 11 with small blocks.
+BUD = 0.4
+# Spread of the size of a block from parent to child, all dimensions together. Before any learning,
+# a gait keeps 70% of its distance when a block changes by a quarter, but 15% when it grows by 1.7.
+GROWTH = 0.25
 SPRINGS = (0.1, 500.0)
 FORCES = (20.0, 10_000.0)
 # Of a new muscle: how many times it could hold the whole body up at the middle of the block.
@@ -88,12 +94,12 @@ class Mutator:
 
     def tune(self, genome: Genome) -> Genome:
         # A block, a muscle, a joint, a sense, or the way the body faces at birth.
-        weights = np.array([0.35, 0.3, 0.3, 0.1 if genome.senses else 0, 0.05])
+        weights = np.array([0.6, 0.3, 0.3, 0.1 if genome.senses else 0, 0.05])
         choice = self.rng.choice(5, p=weights / weights.sum())
         if choice == 0:
-            old = self.pick(genome.blocks)
-            size = tuple(self.scale(s, limits) for s, limits in zip(old.size, SIZE, strict=True))
-            return _swap(genome, old, replace(old, size=size))
+            growth = self.rng.lognormal(0, GROWTH)
+            size = tuple(growth * self.rng.lognormal(0, 0.15, 3))
+            return _resize(genome, self.pick(genome.blocks), size)
         if choice == 1:
             old = self.pick(genome.muscles)
             new = replace(
@@ -131,6 +137,11 @@ class Mutator:
         )
 
     def add_block(self, genome: Genome) -> Genome:
+        """A bud, which later mutations may enlarge."""
+        grown = self.add_large_block(genome)
+        return _resize(grown, grown.blocks[-1], (BUD, BUD, BUD))
+
+    def add_large_block(self, genome: Genome) -> Genome:
         """Always with two opposed muscles: a muscle pulls and cannot push back."""
         parent, at = self.pick(genome.blocks), self.place()
         away = outward(at)
@@ -217,7 +228,7 @@ def founder(name: str, rng: np.random.Generator) -> Genome:
         size = tuple(round(mutator.between(*limits), 3) for limits in NEW_SIZE)
         heading = round(rng.uniform(-180, 180), 1)
         genome = Genome(name, (Block(mutator.name("block"), size),), heading=heading)
-        steps = [Mutator.add_block] * (rng.integers(*FOUNDER_BLOCKS) - 1)
+        steps = [Mutator.add_large_block] * (rng.integers(*FOUNDER_BLOCKS) - 1)
         steps += [Mutator.add_sense] * rng.integers(*FOUNDER_SENSES, endpoint=True)
         for step in steps:
             genome = genome and _attempt(mutator, step, genome)
@@ -253,6 +264,26 @@ def _attempt(mutator: Mutator, kind: Mutation, genome: Genome) -> Genome | None:
             continue
         return changed
     return None
+
+
+def _resize(genome: Genome, block: Block, by: Vector) -> Genome:
+    """Multiply the length, width and height of a block; its muscles and spring follow.
+
+    As in animals, a muscle is as strong as its section is wide.
+    """
+    size = tuple(
+        round(float(np.clip(old * factor, *limits)), 4)
+        for old, factor, limits in zip(block.size, by, SIZE, strict=True)
+    )
+    growth = (math.prod(size) / math.prod(block.size)) ** (1 / 3)
+    joint = block.joint
+    if joint:
+        spring = round(float(np.clip(joint.spring * growth**3, *SPRINGS)), 3)
+        joint = replace(joint, spring=spring)
+    for muscle in genome.muscles_of(block):
+        force = round(float(np.clip(muscle.force * growth**2, *FORCES)), 4)
+        genome = _swap(genome, muscle, replace(muscle, force=force))
+    return _swap(genome, block, replace(block, size=size, joint=joint))
 
 
 def _swap(genome: Genome, old, new) -> Genome:
