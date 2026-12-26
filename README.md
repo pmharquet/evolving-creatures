@@ -35,6 +35,14 @@ scenery:
 uv run python -m evolving_creatures.evolution runs/hills --generations 20 --ground rough up down
 ```
 
+Few random bodies can live in a meadow. Start from creatures of other runs instead, with their
+brains:
+
+```sh
+uv run python -m evolving_creatures.evolution runs/meadow --ground meadow \
+  --from runs/plain/c12 runs/hills/c34
+```
+
 Teach one body to walk from scratch, here a quadruped that evolution never sees. It is the
 reference for learning, since it surely can walk:
 
