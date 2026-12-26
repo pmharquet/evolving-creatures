@@ -4,7 +4,7 @@ Each block starts with a flat landing, then holds one kind of ground. Heights ar
 x is the distance along the corridor and y points left, both zero where creatures are born.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 
@@ -31,14 +31,17 @@ class Course:
     kinds: tuple[str, ...]
     difficulties: tuple[float, ...]  # from 0 to 1
     heights: np.ndarray  # (row, column)
-    water: np.ndarray  # surface level by column
+    water: np.ndarray  # surface level, by (row, column) too
     grip: np.ndarray  # friction by block
+    corner: tuple[float, float] = (-BEHIND, -(ROWS - 1) / 2 * CELL)  # x and y of the first cell
+    walls: float | None = CORRIDOR  # m between them, if there are any
+    food: np.ndarray = field(default_factory=lambda: np.zeros((0, 3), np.float32))  # places
 
 
 def make_course(seed: int, kinds: tuple[str, ...] = KINDS) -> Course:
     rng = np.random.default_rng([seed, 4])
     heights = np.zeros((ROWS, COLUMNS), np.float32)
-    water, grip = np.full(COLUMNS, DRY, np.float32), np.ones(BLOCKS, np.float32)
+    water, grip = np.full_like(heights, DRY), np.ones(BLOCKS, np.float32)
     drawn = tuple(kinds[rng.integers(len(kinds))] for _ in range(BLOCKS))
     difficulties = tuple(
         float(min(1.0, (i + rng.random()) / FULL_DIFFICULTY)) for i in range(BLOCKS)
@@ -61,7 +64,7 @@ def make_course(seed: int, kinds: tuple[str, ...] = KINDS) -> Course:
             size, depth = 3 + 4.5 * hard, 0.15 + 0.85 * hard
             edge = np.minimum(along - 0.2, 0.2 + size - along)  # banks at 45 degrees
             rise = -edge.clip(0, depth)
-            water[inside][rise < 0] = level - 0.03
+            water[:, inside][:, rise < 0] = level - 0.03
         heights[:, inside] = level + rise
         if kind == "rough":
             heights[:, inside] += _bumps(rng, along, 0.02 + 0.18 * hard)

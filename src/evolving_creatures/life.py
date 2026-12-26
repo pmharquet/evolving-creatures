@@ -14,8 +14,8 @@ from .training import EVALUATION_SEED, Score, courses, evaluate, live
 # A record is only trusted if a five times finer physics confirms it.
 FINE_STEP = 0.001
 FINE_DECISIONS = 1000  # 20 s
-FINE_SHARE = 0.5  # of the distance that must survive
-NOTICEABLE = 0.5  # m; below this, both distances are noise
+FINE_SHARE = 0.5  # of the score that must survive
+NOTICEABLE = 0.5  # m or meals; below this, both scores are noise
 MAX_MEAN_SPEED = 10.0  # m/s; no honest body of this size goes faster
 
 
@@ -30,9 +30,9 @@ class Order:
     seed: int
     course: int  # shared by a whole generation
     to_beat: float = float("inf")  # best score of its living rivals
-    kinds: tuple[str, ...] = ()  # blocks of the courses; none for endless flat ground
+    kinds: tuple[str, ...] = ()  # blocks of the courses, or a meadow; none for endless flat ground
     afresh: int = 0  # decisions of a second life, from scratch; the better one is kept
-    film: Path | None = None  # where to save its median run, if it is worth showing
+    film: Path | None = None  # where to save a typical run, if it is worth showing
     film_above: float = float("-inf")  # the score that makes it so
 
 
@@ -55,10 +55,10 @@ def rear(order: Order) -> Outcome:
         training += time.perf_counter() - born
         score = evaluate(genome, brain, course, record=bool(order.film), kinds=order.kinds)
         ends.append((score, brain))
-    score, brain = max(ends, key=lambda end: (not end[0].broken, end[0].distance))
+    score, brain = max(ends, key=lambda end: (not end[0].broken, end[0].value))
     details = {
-        "lives": [None if s.broken else round(s.distance, 2) for s, _ in ends],
-        "worst_tenth": round(score.distances.quantile(0.1).item(), 3),
+        "lives": [None if s.broken else round(s.value, 2) for s, _ in ends],
+        "worst_tenth": round(score.results.quantile(0.1).item(), 3),
         "steady_share": round(score.steady_share, 3),
         "seconds_lived": round(score.lengths.float().mean().item() * 0.02, 1),
         "joules_spent": round(score.energy.mean().item()),
@@ -68,45 +68,45 @@ def rear(order: Order) -> Outcome:
     details["total_seconds"] = round(time.perf_counter() - start, 1)
     if reason is None:
         brain.save(order.brain)
-        if order.film and score.distance > order.film_above:
-            save_median(genome, score, course, order.film, order.kinds)
+        if order.film and score.value > order.film_above:
+            save_typical(genome, score, course, order.film, order.kinds)
     torch.cuda.empty_cache()  # bodies differ, so their buffers are rarely reusable
-    return Outcome(round(score.distance, 4), reason, details)
+    return Outcome(round(score.value, 4), reason, details)
 
 
 def _suspicion(genome: Genome, brain: Brain, score: Score, order: Order) -> str | None:
     """Why this creature cannot be trusted, if it cannot."""
     if score.broken:
         return "unstable physics"
-    speeds = score.distances / (score.lengths * 0.02)
-    if speeds.max() > MAX_MEAN_SPEED:
+    speeds = score.results / (score.lengths * 0.02)
+    if not score.meals and speeds.max() > MAX_MEAN_SPEED:
         return "unrealistic speed"
-    if score.distance > order.to_beat:
-        coarse = score.traces[FINE_DECISIONS - 1].median().item()
+    if score.value > order.to_beat:
+        coarse = score.after(FINE_DECISIONS)
         seed = EVALUATION_SEED + order.course
         fine = evaluate(
             genome, brain, seed, decisions=FINE_DECISIONS, step=FINE_STEP, kinds=order.kinds
-        ).distance
+        ).value
         if fine < FINE_SHARE * coarse and coarse > NOTICEABLE:
-            return f"finer physics disagrees: {fine:.2f} m instead of {coarse:.2f} m in 20 s"
+            return f"finer physics disagrees: {fine:.2f} instead of {coarse:.2f} in 20 s"
     return None
 
 
 def film(
     genome: Genome, brain: Path, course: int, output: Path, kinds: tuple[str, ...] = ()
 ) -> None:
-    """Save the run whose distance is the creature's score."""
+    """Save the run closest to the creature's score."""
     seed = EVALUATION_SEED + course
     score = evaluate(genome, Brain.load(brain), seed, record=True, kinds=kinds)
-    save_median(genome, score, seed, output, kinds)
+    save_typical(genome, score, seed, output, kinds)
 
 
-def save_median(
+def save_typical(
     genome: Genome, score: Score, seed: int, output: Path, kinds: tuple[str, ...] = ()
 ) -> None:
-    run = score.median_run
-    frames = score.frames[: score.lengths[run], run].cpu().numpy()
-    shown = {"distance": score.distance, "runs": len(score.distances)}
+    run, unit = score.typical_run, "meals" if score.meals else "distance"
+    frames, eaten = score.recorder.run(run, score.lengths[run].item())
+    shown = {unit: score.value, "runs": len(score.results)}
     # Evaluation runs one creature on each course.
     course = courses(seed, kinds)[run] if kinds else None
-    make_replay(genome, frames, seed, shown, course).save(output)
+    make_replay(genome, frames, seed, shown, course, eaten).save(output)

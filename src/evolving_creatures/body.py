@@ -17,8 +17,8 @@ FLAT = f'<geom name="ground" type="plane" size="0 0 1" {GROUND}/>'
 NOTHING = ""
 
 
-def corridor(width: float) -> str:
-    """Two walls, and a ground that touches nothing by itself: see `ReliefContacts`.
+def relief(walls: float | None) -> str:
+    """A ground that touches nothing by itself, see `ReliefContacts`, between two walls or none.
 
     The walls are slippery: they guide but never hold.
     """
@@ -26,11 +26,11 @@ def corridor(width: float) -> str:
         '<geom name="{}" type="plane" size="0 0 1" pos="0 {} 0" zaxis="0 {} 0" '
         'condim="1" priority="1"/>'
     )
-    return (
-        f'<geom name="ground" type="plane" size="0 0 1" {GROUND} contype="0" conaffinity="0"/>'
-        + wall.format("wall:left", width / 2, -1)
-        + wall.format("wall:right", -width / 2, 1)
-    )
+    ground = f'<geom name="ground" type="plane" size="0 0 1" {GROUND} contype="0" conaffinity="0"/>'
+    if walls is None:
+        return ground
+    left, right = wall.format("wall:left", walls / 2, -1), wall.format("wall:right", -walls / 2, 1)
+    return ground + left + right
 
 
 def build_model(genome: Genome, ground: str = FLAT, step: float = PHYSICS_STEP):

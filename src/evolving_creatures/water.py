@@ -32,10 +32,10 @@ class Piece:
 class Lanes:
     """Which water lies under each world."""
 
-    level: wp.array  # (lane, column), in the course's frame
+    level: wp.array  # (lane, row, column), in the course's frame
     lane: wp.array  # by world
     origin: wp.array  # by world: where it was born, in the course's frame
-    first: float  # x of the first column
+    corner: wp.vec2  # x and y of the first cell
     cell: float
 
 
@@ -57,10 +57,10 @@ def pieces(genome: Genome, model: mujoco.MjModel) -> wp.array:
 @wp.kernel
 def push(
     pieces: wp.array(dtype=Piece),
-    level: wp.array2d(dtype=float),
+    level: wp.array3d(dtype=float),
     lane: wp.array(dtype=int),
     origin: wp.array(dtype=wp.vec3),
-    first: float,
+    corner: wp.vec2,
     cell: float,
     gravity: float,
     xpos: wp.array2d(dtype=wp.vec3),
@@ -78,8 +78,9 @@ def push(
     point = xpos[world, body] + wp.quat_rotate(turn, piece.position)
 
     place = point + origin[world]
-    column = wp.clamp(int((place[0] - first) / cell), 0, level.shape[1] - 1)
-    depth = level[lane[world], column] - place[2]
+    row = wp.clamp(int((place[1] - corner[1]) / cell), 0, level.shape[1] - 1)
+    column = wp.clamp(int((place[0] - corner[0]) / cell), 0, level.shape[2] - 1)
+    depth = level[lane[world], row, column] - place[2]
     # From dry to submerged over its own size, whichever way it is turned.
     wet = wp.clamp(0.5 + depth / wp.cbrt(piece.volume), 0.0, 1.0)
     if wet <= 0.0:
@@ -105,7 +106,7 @@ def launch(shapes: wp.array, lanes: Lanes, data) -> None:
         push,
         dim=(data.nworld, shapes.shape[0]),
         inputs=[
-            shapes, lanes.level, lanes.lane, lanes.origin, lanes.first, lanes.cell, 9.81,
+            shapes, lanes.level, lanes.lane, lanes.origin, lanes.corner, lanes.cell, 9.81,
             data.xpos, data.xquat, data.xipos, data.subtree_com, data.cvel,
         ],
         outputs=[data.xfrc_applied],

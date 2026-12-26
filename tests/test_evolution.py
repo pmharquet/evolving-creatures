@@ -138,7 +138,7 @@ def test_a_run_can_be_interrupted_and_resumed(tmp_path, monkeypatch):
         best = history[-1]
         shown = Replay.load(archive.replay_path(best["champion"]))
         assert set(shown.header["course"]["kinds"]) == {"steps"}
-        assert shown.heights.shape == (ROWS, COLUMNS) and shown.water.shape == (COLUMNS,)
+        assert shown.heights.shape == (ROWS, COLUMNS) and shown.water.shape == (ROWS, COLUMNS)
         assert shown.header["score"]["distance"] == pytest.approx(best["best"], abs=0.02)
 
     with Archive(tmp_path) as archive:
