@@ -62,7 +62,29 @@ Two other definitions were tried: by first ancestor, all creatures soon were of 
 with muscles as well, almost every other creature had its own.
 
 Nothing tells the viewer what to show: it reads the headers of the replays, which hold the genome
-and the score, and `progress.json`, which evolution writes in the run's folder after each birth.
+and the score, `progress.json`, which evolution writes in the run's folder after each birth, and the
+archive of the run for the family tree.
+
+## The family tree
+
+`T`, or the **Tree** button, shows every creature ever born in the run, from left to right in order
+of birth. It works on finished runs, and grows after each birth on live ones.
+
+![The family tree of 576 creatures](tree.jpg)
+
+- A line goes from each creature to its children. The line of the best creature of the run is on top,
+  and the founders who never had a child are at the bottom.
+- The further a creature goes, the darker and larger its dot. A ring marks one that gained or lost a
+  block.
+- In red, the creature on stage and all its ancestors, or those of the creature under the pointer,
+  whose score, body and mutations are then told.
+- A click puts a creature on stage. Only the best of each species in each generation are filmed; the
+  others say "Not filmed".
+- The wheel zooms, dragging moves the tree, `T` or `Esc` closes it.
+
+The viewer reads the tree from `archive.db`, where evolution already stores each birth, so nothing
+more has to be saved. It opens the file for reading only, and never makes evolution wait for more
+than a moment.
 
 ## What it shows
 
@@ -80,5 +102,4 @@ and the score, and `progress.json`, which evolution writes in the run's folder a
 
 ## Left for later phases
 
-Lineages side by side, the evolutionary tree and opening a creature with a click need an
-archive to read, which phase 5 creates.
+Showing several creatures or several lineages side by side belongs to phase 5.

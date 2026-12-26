@@ -218,7 +218,7 @@ impl Watch {
     }
 
     /// Where the run is stored: replays of an evolution lie one folder deeper.
-    fn run(&self) -> Option<&Path> {
+    pub fn run(&self) -> Option<&Path> {
         let deeper = self.folder.file_name().is_some_and(|name| name == "replays");
         if deeper { self.folder.parent() } else { Some(&self.folder) }
     }
@@ -239,6 +239,21 @@ impl Watch {
         let Some(champion) = found.next().cloned() else { return };
         self.species = species.map(|_| champion.blocks.clone());
         (self.chosen, self.asked) = (Some(champion), true);
+    }
+
+    /// The replay of any creature of the run, if there is one.
+    pub fn film(&self, id: &str) -> Option<&Champion> {
+        self.read.get(&self.folder.join(format!("{id}.replay")))?.1.as_ref()
+    }
+
+    /// Stays on any creature of the run. False if it was not filmed.
+    pub fn show(&mut self, id: &str) -> bool {
+        let Some(mut creature) = self.film(id).cloned() else { return false };
+        let alike = self.generations.iter().flatten().find(|c| c.blocks == creature.blocks);
+        creature.species = alike.map_or(0, |c| c.species);
+        self.species = Some(creature.blocks.clone());
+        (self.chosen, self.asked) = (Some(creature), true);
+        true
     }
 
     /// Moves through the generations, with the same species where it exists. Going past the
