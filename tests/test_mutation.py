@@ -3,8 +3,8 @@ import pytest
 
 from creatures import BRANCHED
 from evolving_creatures.body import build_model, check_body
-from evolving_creatures.genome import Genome
-from evolving_creatures.mutation import SHARES, Mutator, founder, mutate
+from evolving_creatures.genome import Genome, InvalidGenome
+from evolving_creatures.mutation import SHARES, Mutator, founder, mutate, overhaul
 
 
 def parts(genome: Genome) -> dict[str, type]:
@@ -64,6 +64,37 @@ def test_a_bud_may_grow_or_shrink_with_its_muscles():
         now = next(b for b in genome.blocks if b.id == bud.id)
         volumes.append(now.mass / bud.mass)
     assert max(volumes) > 3 and min(volumes) < 1
+
+
+def test_a_cut_takes_all_that_the_block_carries():
+    sizes = set()
+    for seed in range(30):
+        mutator = Mutator("c", np.random.default_rng(seed))
+        try:
+            smaller = mutator.cut(BRANCHED)
+        except InvalidGenome:  # no muscle would be left
+            continue
+        sizes.add(len(smaller.blocks))
+        names = {b.id for b in smaller.blocks}
+        assert len(names) < len(BRANCHED.blocks)
+        assert all(b.parent in names for b in smaller.blocks[1:])
+        assert all(part.block in names for part in (*smaller.muscles, *smaller.senses))
+    assert len(sizes) > 1  # sometimes one block, sometimes a whole limb
+
+
+def test_an_overhaul_changes_a_body_much_more_than_a_mutation():
+    parent = founder("c0", np.random.default_rng(5))
+
+    def distance(change, seed):
+        child, names = change(parent, "c1", np.random.default_rng(seed), 1)
+        check_body(child)
+        build_model(child)
+        assert (child.parent, child.generation) == ("c0", 1) and names
+        before, after = ({b.id: np.prod(b.size) for b in g.blocks} for g in (parent, child))
+        return sum(abs(after.get(b, 0) - before.get(b, 0)) for b in before | after)
+
+    small, large = ([distance(change, s) for s in range(40)] for change in (mutate, overhaul))
+    assert np.median(large) > 5 * np.median(small)
 
 
 def test_surviving_parts_keep_their_names():

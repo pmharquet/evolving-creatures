@@ -17,6 +17,7 @@ The agent maintains this list itself; it does not wait to be asked.
 How UI text and docs read. Write the English source.
 
 - Keep phase progress out of `README.md`; it belongs in `docs/phase-N.md`. Why: the user had that section removed. (#4)
+- Credit every idea or result taken from published work under "Sources" in the doc of its phase, with authors, year and link. Why: the user asked never to forget it. (#13)
 
 ## Discovery
 
