@@ -66,6 +66,17 @@ def test_lost_parts_take_their_connections_away():
     torch.testing.assert_close(new[4].weight, old[4].weight[[1]])
 
 
+def test_birth_does_not_change_how_a_child_reads_the_senses_it_inherits():
+    parent, new = trained(PARENT), "new.length"
+    wiring = Wiring((*PARENT.senses, new), (*PARENT.states, new), PARENT.outputs)
+    child, x = inherit(parent, wiring), torch.randn(50, 4)
+    before = child.act(x)
+    child.obs_norm.update(3 + 0.1 * torch.randn(10_000, 4))
+    torch.testing.assert_close(child.act(x), before)
+    assert child.obs_norm.mean[3] == pytest.approx(3, abs=0.01)  # a new sense learns its own
+    assert child.obs_norm.var[3] == pytest.approx(0.01, rel=0.1)
+
+
 def test_new_statistics_do_not_change_actions():
     model, x = trained(PARENT).model(), torch.randn(200, 3) + 1
     before = model.act(x)
