@@ -107,7 +107,9 @@ sees it; it is there to check learning.
 - **An adaptive learning pace.** Strong reflexes were erased by the very first update. The learning
   rate now starts low and follows how much each update changes the behavior.
 
-Learning stays noisy: on some seeds, the same quadruped still ends at 0.7 m.
+**The 7 m do not come back.** Measured again later, with 6 million decisions, the same quadruped covers
+0.3 m, the median of 11 seeds, and only one goes past 1 m (3.8 m). The version of the code that had
+these changes first does no better. Learning from a blank brain is still weak.
 
 ## A flaw in phase 1
 
