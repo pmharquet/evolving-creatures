@@ -37,8 +37,6 @@ from .ways import gap
 
 ALIKE = 3  # better creatures, those that live most like it, that each one is judged against
 
-Teacher = tuple[Genome, Path]  # the creature that hands down its brain, and where this brain is
-
 
 @dataclass(frozen=True)
 class Settings:
@@ -46,8 +44,7 @@ class Settings:
     population: int = 64  # births in each generation, and living creatures
     newcomers: int = 4  # one birth in this many is a new kind of body; 0 for none
     together: int = 3  # creatures reared at the same time, each in its own process
-    blank_life: int = 6_000_000  # decisions
-    inherited_life: int = 3_000_000
+    life: int = 12_000_000  # decisions; shorter ones judged creatures before they could eat
     inherit: bool = True
     ground: tuple[str, ...] = ()  # kinds of blocks of the courses, or meadow; none for a plane
     starters: tuple[str, ...] = ()  # creatures of other runs to start from; none for random bodies
@@ -124,12 +121,12 @@ class Evolution:
         settings, name = self.settings, f"c{number}"
         siblings = self.archive.creatures("generation = ? AND alive", generation)
         rng = np.random.default_rng([settings.seed, number])
-        genome, mutations, teacher = self.shape(number, generation, rng)
+        genome, mutations, brain = self.shape(number, generation, rng)
         order = Order(
             genome=genome,
             brain=self.archive.brain_path(name),
             parent=None,
-            decisions=settings.blank_life,
+            decisions=settings.life,
             seed=settings.seed * 1_000_000 + number,
             to_beat=max((c.score for c in self.archive.population()), default=0.0),
             kinds=settings.ground,
@@ -140,36 +137,28 @@ class Evolution:
                 default=float("-inf"),
             ),
         )
-        if teacher and settings.inherit:
-            body, brain = teacher
-            order = replace(
-                order,
-                parent=brain,
-                moved=brain in self.movers,
-                decisions=settings.inherited_life,
-                # A gait made for other muscles often jams the new body for good.
-                afresh=0 if _muscles(genome) == _muscles(body) else settings.blank_life,
-            )
+        if brain and settings.inherit:
+            order = replace(order, parent=brain, moved=brain in self.movers)
         return order, mutations
 
     def shape(
         self, number: int, generation: int, rng: np.random.Generator
-    ) -> tuple[Genome, list[str], Teacher | None]:
-        """A body, the mutations that led to it, and who hands down its brain."""
+    ) -> tuple[Genome, list[str], Path | None]:
+        """A body, the mutations that led to it, and the brain it inherits."""
         name, settings = f"c{number}", self.settings
         if not generation and self.starters:
             # Each starter as it is, then its children, as many for each.
             turn, first = divmod(number, len(self.starters))
-            starter = self.starters[first]
-            changed = mutate(starter[0], name, rng, generation) if turn else (starter[0], [])
-            return *changed, starter
+            body, brain = self.starters[first]
+            changed = mutate(body, name, rng, generation) if turn else (body, [])
+            return *changed, brain
         if not generation:
             return founder(name, rng), [], None
         living = self.archive.population()
         if not is_newcomer(number, generation, settings):
             parent = choose_parent(living, rng)
-            teacher = parent.genome, self.archive.brain_path(parent.id)
-            return *mutate(parent.genome, name, rng, generation), teacher
+            brain = self.archive.brain_path(parent.id)
+            return *mutate(parent.genome, name, rng, generation), brain
         # Half of the newcomers are random. The others are living bodies, changed beyond
         # recognition. All start with a blank brain, so that bodies are compared, not what
         # ancestors learned.
@@ -178,8 +167,8 @@ class Evolution:
         return *overhaul(choose_parent(living, rng).genome, name, rng, generation), None
 
     @cached_property
-    def starters(self) -> list[Teacher]:
-        """Creatures of other runs, as the first ones of this run."""
+    def starters(self) -> list[tuple[Genome, Path]]:
+        """Creatures of other runs, as the first ones of this run, and their brains."""
         found = []
         for k, place in enumerate(map(Path, self.settings.starters)):
             brain = place.parent / "brains" / f"{place.name}.pt"
@@ -266,10 +255,6 @@ def species(genome: Genome) -> frozenset[str]:
     """Creatures that inherited the same blocks are of one species: gaining or losing a block
     starts another. This only tells the viewer what to show; evolution never looks at it."""
     return frozenset(block.id for block in genome.blocks)
-
-
-def _muscles(genome: Genome) -> set[str]:
-    return {muscle.id for muscle in genome.muscles}
 
 
 def _quiet() -> None:

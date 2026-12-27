@@ -27,8 +27,7 @@ from evolving_creatures.life import Outcome
 from evolving_creatures.recording import Replay
 
 TINY = Settings(
-    population=2, newcomers=0, together=1, blank_life=200_000, inherited_life=100_000,
-    ground=("steps",),
+    population=2, newcomers=0, together=1, life=100_000, ground=("steps",)
 )  # fmt: skip
 
 

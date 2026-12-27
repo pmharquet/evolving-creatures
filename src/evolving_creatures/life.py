@@ -31,7 +31,6 @@ class Order:
     to_beat: float = float("inf")  # best score of its living rivals
     kinds: tuple[str, ...] = ()  # blocks of the courses, or a meadow; none for endless flat ground
     moved: bool = False  # the parent lived in another scenery: two lives, and the better is kept
-    afresh: int = 0  # decisions of a second life, from scratch; the better one is kept
     film: Path | None = None  # where to save a typical run, if it is worth showing
     film_above: float = float("-inf")  # the score that makes it so
 
@@ -47,14 +46,14 @@ def rear(order: Order) -> Outcome:
     start = time.perf_counter()
     genome, training = order.genome, 0.0
     parent = Brain.load(order.parent) if order.parent else None
-    lives = [(parent, order.decisions, False)] + [(None, order.afresh, False)] * (order.afresh > 0)
+    lives = [False]
     if order.moved:
         # Most do better once they learn again what senses usually say, but some lose their gait.
-        lives.insert(0, (parent, order.decisions, True))
+        lives.insert(0, True)
     ends = []
-    for teacher, decisions, moved in lives:
+    for moved in lives:
         born = time.perf_counter()
-        brain = live(genome, decisions, order.seed, teacher, kinds=order.kinds, moved=moved)
+        brain = live(genome, order.decisions, order.seed, parent, kinds=order.kinds, moved=moved)
         training += time.perf_counter() - born
         score = evaluate(genome, brain, record=bool(order.film), kinds=order.kinds)
         ends.append((score, brain))
