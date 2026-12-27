@@ -8,9 +8,12 @@
 
 mod check;
 mod course;
+mod food;
+mod grass;
 mod hud;
 mod live;
 mod muscle;
+mod paint;
 mod playback;
 mod replay;
 mod scene;
@@ -104,6 +107,8 @@ fn systems() -> ScheduleConfigs<ScheduleSystem> {
         scene::show_marks,
         scene::show_food,
         scene::move_camera.run_if(not(tree::open)),
+        grass::follow,
+        grass::part,
         hud::update,
     )
         .chain()
@@ -159,6 +164,7 @@ fn run() -> Result<(), String> {
                 ..default()
             }),
     )
+    .add_plugins(paint::plugin)
     .insert_resource(Shown(replay.pose(0.0)))
     .insert_resource(CurrentReplay(replay))
     .insert_resource(playback)
