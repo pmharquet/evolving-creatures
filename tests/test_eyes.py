@@ -51,12 +51,12 @@ def test_rays_tell_water_from_ground_and_stop_at_walls():
     """Flat ground at 0, and from x = 2 m on a pool 1 m deep whose surface is at -0.2."""
     heights, water = torch.zeros(1, 41, 101), torch.full((1, 41, 101), -1e6)
     heights[:, :, 21:], water[:, :, 21:] = -1.0, -0.2
-    ground = GroundRays(heights, 0.1, (0.0, -2.0), water, wall=1.5)
-    down, side, up = (0, 0, -1), (0, 1, 0), (0, 0, 1)
-    origins = [(1, 0, 0.5), (3, 0, 0.5), (3, 0, -0.5), (1, 0, 0.5), (1, 0, 0.5)]
-    distance, wet = ground.cast(_batch(origins), _batch([down, down, down, side, up]))
-    np.testing.assert_allclose(distance[0], [0.5, 0.7, 0.5, 1.5, RANGE], atol=1e-3)
-    assert wet[0].tolist() == [0, 1, 0, 0, 0]
+    ground = GroundRays(heights, 0.1, (0.0, -2.0), water, walls=(4.0, 1.5))
+    down, side, up, ahead = (0, 0, -1), (0, 1, 0), (0, 0, 1), (1, 0, 0)
+    origins = [(1, 0, 0.5), (3, 0, 0.5), (3, 0, -0.5), *[(1, 0, 0.5)] * 3]
+    distance, wet = ground.cast(_batch(origins), _batch([down, down, down, side, up, ahead]))
+    np.testing.assert_allclose(distance[0], [0.5, 0.7, 0.5, 1.5, RANGE, 3.0], atol=1e-3)
+    assert wet[0].tolist() == [0, 1, 0, 0, 0, 0]
 
 
 def test_eyes_tell_where_food_is_unless_the_ground_hides_it():

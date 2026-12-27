@@ -15,22 +15,25 @@ START_GAP = 0.05
 OVERLAP = 0.02  # m; how far a block may sink in the one that holds it, at rest
 FLAT = f'<geom name="ground" type="plane" size="0 0 1" {GROUND}/>'
 NOTHING = ""
+SIDES = (("front", "back"), ("left", "right"))
 
 
-def relief(walls: float | None) -> str:
-    """A ground that touches nothing by itself, see `ReliefContacts`, between two walls or none.
+def relief(walls: tuple[float | None, float | None]) -> str:
+    """A ground that touches nothing by itself, see `ReliefContacts`, between walls or none.
 
     The walls are slippery: they guide but never hold.
     """
     wall = (
-        '<geom name="{}" type="plane" size="0 0 1" pos="0 {} 0" zaxis="0 {} 0" '
+        '<geom name="wall:{}" type="plane" size="0 0 1" pos="{}" zaxis="{}" '
         'condim="1" priority="1"/>'
     )
     ground = f'<geom name="ground" type="plane" size="0 0 1" {GROUND} contype="0" conaffinity="0"/>'
-    if walls is None:
-        return ground
-    left, right = wall.format("wall:left", walls / 2, -1), wall.format("wall:right", -walls / 2, 1)
-    return ground + left + right
+    for axis, (width, names) in enumerate(zip(walls, SIDES, strict=True)):
+        for name, side in zip(names, (1, -1), strict=True):
+            if width is not None:
+                out = side * np.eye(3)[axis]
+                ground += wall.format(name, _vec(width / 2 * out), _vec(-out))
+    return ground
 
 
 def build_model(genome: Genome, ground: str = FLAT, step: float = PHYSICS_STEP):

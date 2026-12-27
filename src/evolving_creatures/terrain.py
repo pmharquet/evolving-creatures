@@ -24,8 +24,8 @@ class Terrain:
         self.grips = torch.stack([torch.from_numpy(c.grip) for c in courses]).cuda()
         self.food = torch.stack([torch.from_numpy(c.food) for c in courses]).cuda()
         self.corner, self.walls = courses[0].corner, courses[0].walls
-        edge = self.walls / 2 if self.walls else FAR
-        self.rays = GroundRays(self.heights, CELL, self.corner, self.water, edge)
+        edges = tuple(w / 2 if w else FAR for w in self.walls)
+        self.rays = GroundRays(self.heights, CELL, self.corner, self.water, edges)
 
     def relief(self, lane: torch.Tensor, origin: torch.Tensor) -> Relief:
         """What each world stands on, from its lane and where in it creatures are born."""

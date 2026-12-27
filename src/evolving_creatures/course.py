@@ -34,7 +34,8 @@ class Course:
     water: np.ndarray  # surface level, by (row, column) too
     grip: np.ndarray  # friction by block
     corner: tuple[float, float] = (-BEHIND, -(ROWS - 1) / 2 * CELL)  # x and y of the first cell
-    walls: float | None = CORRIDOR  # m between them, if there are any
+    # m between two walls across x, then across y, if there are any
+    walls: tuple[float | None, float | None] = (None, CORRIDOR)
     food: np.ndarray = field(default_factory=lambda: np.zeros((0, 3), np.float32))  # places
 
 

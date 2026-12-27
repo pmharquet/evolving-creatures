@@ -29,8 +29,9 @@ pushes water with its wide faces and slips along the others.
 
 ## A meadow, where food replaces distance
 
-A corridor rewards one thing, going ahead. The meadow (`--ground meadow`) is round, 8 m in radius,
-and its score is the number of meals in 60 s. Three places hold 12 pieces of food each:
+A corridor rewards one thing, going ahead. The meadow (`--ground meadow`) is a square of
+16 m, level up to its edges, where invisible walls stop creatures without holding them. Its score is
+the number of meals in 60 s. Three places hold 12 pieces of food each:
 
 | Place | Food | What it asks for |
 | :--- | :--- | :--- |

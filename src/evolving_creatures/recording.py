@@ -141,7 +141,7 @@ def make_replay(
         "columns": course.heights.shape[1],
         "cell": CELL,
         "corner": course.corner,
-        "corridor": course.walls,
+        "corridor": course.walls[1],
         "block": BLOCK,
         "kinds": course.kinds,
         "difficulties": course.difficulties,
