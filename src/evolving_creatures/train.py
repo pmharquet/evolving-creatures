@@ -13,7 +13,7 @@ import warp as wp
 from .genome import Genome
 from .life import save_typical
 from .replay import replay
-from .training import EVALUATION_SEED, evaluate, live
+from .training import evaluate, live
 
 BLANK_LIFE = 5_000_000
 
@@ -48,7 +48,7 @@ def main() -> None:
         folder = args.output / f"{genome.id}-{seed}"
         folder.mkdir(parents=True, exist_ok=True)
         brain.save(folder / "brain.pt")
-        save_typical(genome, score, EVALUATION_SEED, folder / "median.replay")
+        save_typical(genome, score, folder / "median.replay")
         (folder / "genome.json").write_text(genome.to_json(), encoding="utf-8")
         # Plain MuJoCo with a five times finer step: a gait that only works in the
         # training physics would fall apart here.

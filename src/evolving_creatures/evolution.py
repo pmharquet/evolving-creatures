@@ -129,7 +129,6 @@ class Evolution:
             parent=None,
             decisions=settings.blank_life,
             seed=settings.seed * 1_000_000 + number,
-            course=generation,
             to_beat=max((c.score for c in self.archive.population()), default=0.0),
             kinds=settings.ground,
             # The viewer shows the best of each species in each generation, as soon as it is born.
@@ -217,8 +216,7 @@ class Evolution:
         best = max(self.archive.population(), key=lambda c: c.score)
         path = self.archive.replay_path(best.id)
         if not path.exists():
-            brain, course = self.archive.brain_path(best.id), best.genome.generation
-            film(best.genome, brain, course, path, self.settings.ground)
+            film(best.genome, self.archive.brain_path(best.id), path, self.settings.ground)
 
     def summary(self, generation: int) -> dict:
         population, shelter = groups(self.archive.population(), generation, self.settings)

@@ -21,14 +21,14 @@ import warp as wp
 from evolving_creatures.archive import Archive
 from evolving_creatures.evolution import Settings
 from evolving_creatures.genome import Genome
-from evolving_creatures.training import EVALUATION_SEED, evaluate, live
+from evolving_creatures.training import evaluate, live
 
 
 def reach(genome: Genome, decisions: int, seed: int, kinds: tuple[str, ...]) -> float:
     """Median distance after a life that starts with a blank brain."""
     wp.config.log_level = wp.LOG_WARNING
     brain = live(genome, decisions, seed, kinds=kinds)
-    return evaluate(genome, brain, EVALUATION_SEED + genome.generation, kinds=kinds).value
+    return evaluate(genome, brain, kinds=kinds).value
 
 
 def main() -> None:

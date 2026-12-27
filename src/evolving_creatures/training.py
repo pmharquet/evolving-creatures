@@ -17,9 +17,9 @@ from .sim import DECISION_TIME
 from .terrain import Terrain
 
 WORLDS = 4096
-EVALUATION_WORLDS = 64
-EVALUATION_SEED = 1_000_000  # far from training seeds: courses are never shared
-COURSES = 64  # different courses in one training or evaluation
+EVALUATION_WORLDS = 256  # each on its own course, the same for all creatures
+EVALUATION_SEED = 1_000_000_000  # far from training seeds: courses are never shared
+COURSES = 64  # different courses in one training
 START_BLOCKS = 2  # training lives start on any of the first blocks, to meet harder ground
 REFLEX_WARMUP = 50  # decisions of pure noise, to learn what senses usually say
 REFLEX_START = 100  # decisions; what a reflex does first, like falling forward, does not count
@@ -178,16 +178,23 @@ class Score:
         return (progress > 0)[lived].float().mean().item() if lived.any() else 0.0
 
 
-def courses(seed: int, kinds: tuple[str, ...]) -> list[Course]:
-    seeds = range(seed * COURSES, (seed + 1) * COURSES)
+def courses(seed: int, kinds: tuple[str, ...], count: int = COURSES) -> list[Course]:
+    seeds = range(seed * COURSES, seed * COURSES + count)
     if MEADOW in kinds:
         return [make_meadow(s) for s in seeds]
     return [make_course(s, kinds) for s in seeds]
 
 
-def world_of(genome: Genome, worlds: int, seed: int, kinds: tuple[str, ...], **options) -> World:
+def world_of(
+    genome: Genome,
+    worlds: int,
+    seed: int,
+    kinds: tuple[str, ...],
+    count: int = COURSES,
+    **options,
+) -> World:
     """A creature where it lives: in a meadow, on courses, or on endless flat ground."""
-    terrain = Terrain(courses(seed, kinds)) if kinds else None
+    terrain = Terrain(courses(seed, kinds, count)) if kinds else None
     if MEADOW in kinds:
         return Foraging(genome, worlds, seed, terrain=terrain, **options)
     return World(genome, worlds, seed, terrain=terrain, **options)
@@ -206,7 +213,7 @@ def evaluate(
     """Score on unseen courses made of these kinds of blocks, in unseen meadows, or on flat
     ground."""
     model = brain.model().cuda()
-    env = world_of(genome, EVALUATION_WORLDS, seed, kinds, step=step)
+    env = world_of(genome, EVALUATION_WORLDS, seed, kinds, EVALUATION_WORLDS, step=step)
     alive = torch.ones(env.worlds, dtype=torch.bool, device="cuda")
     lengths = torch.zeros(env.worlds, dtype=torch.int64, device="cuda")
     result = torch.zeros(env.worlds, device="cuda")
