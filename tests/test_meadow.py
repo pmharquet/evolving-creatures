@@ -8,6 +8,7 @@ from evolving_creatures.meadow import (
     CRADLE,
     DEPTHS,
     EACH,
+    EDGE,
     FOOD_RADIUS,
     FOOT,
     SLOPES,
@@ -60,6 +61,15 @@ def test_the_hill_and_the_pond_stand_apart_at_the_same_distance():
         slope = np.degrees(np.arctan(_top(meadow, top) / (FOOT - TOP)))
         assert SLOPES[0] - 0.1 <= slope <= SLOPES[1] + 0.1
         assert height(meadow, 0, 0) == 0
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_the_meadow_is_level_up_to_its_walls(seed):
+    meadow = make_meadow(seed)
+    assert meadow.walls == (2 * EDGE, 2 * EDGE)
+    assert meadow.corner == pytest.approx((-EDGE, -EDGE))
+    border = [meadow.heights[side] for side in ([0, -1], (slice(None), [0, -1]))]
+    assert all((heights == 0).all() for heights in border)
 
 
 def _top(meadow, food) -> float:

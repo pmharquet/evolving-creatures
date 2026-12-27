@@ -91,3 +91,19 @@ def test_a_replay_tells_when_each_piece_was_eaten(meadow):
     assert [i for i, when in enumerate(eaten) if when is not None] == [5]
     assert eaten[5] == 2
     assert recorder.run(3, 2)[1][5] is None  # not yet
+
+
+def test_walls_hold_creatures_on_all_four_sides(meadow):
+    from evolving_creatures.meadow import EDGE
+
+    env, still = meadow(), RELAXED.cuda()
+    sides = torch.tensor([[1, 0], [-1, 0], [0, 1], [0, -1]], dtype=torch.float32, device="cuda")
+    env.sim.qpos[:, :2] += (EDGE - 1.0) * sides
+    env.sim.qpos[:, 2] += 0.5
+    env.sim.qvel[:, :2] = 6.0 * sides
+    furthest = torch.zeros(4, device="cuda")
+    for _ in range(50):
+        env.step(still)
+        away = torch.einsum("wbk,wk->wb", env.sim.body_position[:, 1:, :2], sides)
+        furthest = furthest.maximum(away.amax(1))
+    assert (furthest > EDGE - 0.5).all() and (furthest < EDGE + 0.1).all()
