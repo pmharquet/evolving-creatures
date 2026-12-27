@@ -14,8 +14,8 @@ from collections import Counter
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-MAX_BLOCKS = 12
-MAX_MUSCLES = 24
+MAX_BLOCKS = 16
+MAX_MUSCLES = 32
 MAX_EYES = 4
 MAX_MASS = 60.0
 

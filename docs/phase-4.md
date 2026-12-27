@@ -269,8 +269,9 @@ fine tuning had done nearly everything.
 | Half size, with the commands of the first limb | 6.0 | 1.8 to 9.2 |
 | **Half size, muscles relaxed** | **6.5** | 2.5 to 9.2 |
 
-So bodies may now weigh 60 kg, all have the same reserve, limbs can be copied at half size, and creatures
-are judged against those with as many limbs.
+So bodies may now weigh 60 kg and have 16 blocks, all have the same reserve, limbs can be copied at half
+size, and creatures are judged against those with as many limbs. The limit was 12 blocks, and the first
+four-limbed creatures to rank high had reached it. A body of 16 takes 8% more time to rear.
 
 Exploration noise grows from life to life, up to 34 where a command of 3 already saturates a muscle. It
 looked like a flaw, but commands grow with it: with less noise, the same four-limbed child stays at
