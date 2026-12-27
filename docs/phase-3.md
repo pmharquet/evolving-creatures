@@ -54,22 +54,20 @@ starts at 40% of the dimensions founders get, and sizes vary more from parent to
 The first generation is 64 random bodies of 2 to 6 blocks. Later ones are 64 children, four at a
 time on the GPU:
 
-1. The parent is drawn from the half of the living creatures that stands the furthest apart from
-   better ones, see below.
+1. The parent is drawn from the half of the living creatures that brings the most that better ones
+   do not, see below.
 2. The body gets one to three mutations. A body that breaks a rule is drawn again.
-3. The child inherits the parent's brain and trains for 3 million decisions. If its muscles
-   changed, it also lives a second life from a blank brain, 6 million decisions long, and keeps
-   the better one.
+3. The child inherits the parent's brain and trains for 12 million decisions, 67 hours of its time.
 4. Its score is the median distance of 256 runs of 60 s, on the same 256 courses for all creatures
    of all generations. Training never sees them.
-5. It joins the population, and the creature that stands the least apart leaves.
+5. It joins the population, and the creature that brings the least leaves.
 
 **Creatures compete with those that live like them.** Each life is summed up in a few numbers: how it
 moves, and in a meadow where it finds its food ([ways.py](../src/evolving_creatures/ways.py)). None
-describes the body. A creature stands as far apart as the mean gap to the three creatures that live
+describes the body. A creature is worth its score, times the mean gap to the three creatures that live
 most like it among those that do better. So one with a better twin leaves first, however good it is,
-and a clumsy one stays as long as nobody does better in its own way. Nothing sets how many ways there
-should be, nor which ones.
+and a clumsy one can stay as long as nobody does better in its own way. Nothing sets how many ways
+there should be, nor which ones.
 
 **One birth in four can be a new kind of body** (`--newcomers`): half are random, half are living
 bodies changed beyond recognition, with two to four large changes among a full-size block added, a
@@ -291,7 +289,9 @@ What this phase takes from published work:
 
 - Creatures that only compete with better ones that live like them: Bahlous-Boldi, Faldor, Grillotti,
   Janmohamed, Coiffard, Spector and Cully, *Dominated novelty search: rethinking local competition in
-  quality-diversity*, 2025, [arXiv:2502.00593](https://arxiv.org/abs/2502.00593). Judging a creature
+  quality-diversity*, 2025, [arXiv:2502.00593](https://arxiv.org/abs/2502.00593). They only count the
+  gap. Here it is multiplied by the score: in a first trial of 128 births, creatures that ate nothing
+  became parents because nobody else moved like them. Judging a creature
   against its neighbors in the space of behaviors comes from Lehman and Stanley, *Evolving a diversity
   of virtual creatures through novelty search and local competition*, 2011,
   [doi:10.1145/2001576.2001606](https://doi.org/10.1145/2001576.2001606).

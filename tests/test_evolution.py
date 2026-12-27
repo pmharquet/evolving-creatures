@@ -59,22 +59,24 @@ def creature(number, score, place, **details):
 def test_a_creature_is_only_judged_against_better_ones_that_live_like_it():
     walkers = [creature(k, 3.0 - 0.1 * k, 0.01 * k) for k in range(5)]
     climber, worse_climber = creature(5, 0.5, 1.0), creature(6, 0.4, 0.99)
-    apart = standings([*walkers, climber, worse_climber])
-    assert apart[0] == math.inf  # the best of all has no rival
-    assert apart[1] == pytest.approx(0.01)
-    assert apart[4] == pytest.approx(0.02)  # the three nearest: at 0.01, 0.02 and 0.03
-    assert apart[5] == pytest.approx(0.97)  # a poor score, but nobody climbs better
-    assert apart[6] == pytest.approx((0.01 + 0.95 + 0.96) / 3)
+    idle = creature(7, 0.0, 9.0)
+    worth = standings([*walkers, climber, worse_climber, idle])
+    assert worth[0] == math.inf  # the best of all has no rival
+    assert worth[1] == pytest.approx(2.9 * 0.01)
+    assert worth[4] == pytest.approx(2.6 * 0.02)  # the three nearest: at 0.01, 0.02 and 0.03
+    assert worth[5] == pytest.approx(0.5 * 0.97)  # a poor score, but nobody climbs better
+    assert worth[6] == pytest.approx(0.4 * (0.01 + 0.95 + 0.96) / 3)
+    assert worth[7] == 0  # unlike any other, but it achieves nothing
     # Of two equal twins, the younger stays.
     older, younger = standings([creature(0, 1.0, 0.5), creature(1, 1.0, 0.5)])
     assert older == 0 and younger == math.inf
 
 
-def test_parents_are_drawn_from_the_half_that_stands_apart():
+def test_parents_are_drawn_from_the_half_that_brings_the_most():
     living = [creature(k, 1.0 - 0.1 * k, 0.1 * k * (k > 3)) for k in range(8)]
     rng = np.random.default_rng(0)
     chosen = Counter(choose_parent(living, rng).number for _ in range(400))
-    # The best, then those whose three nearest rivals are the furthest.
+    # The best, then the best of those that live unlike it.
     assert set(chosen) == {0, 4, 5, 6}
     assert min(chosen.values()) > 60
 
