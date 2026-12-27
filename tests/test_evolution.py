@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 import torch
 
-from creatures import SIMPLE
+from creatures import QUADRUPED, SIMPLE
 from evolving_creatures import evolution, life, training
 from evolving_creatures.archive import Archive, Creature
 from evolving_creatures.brain import Brain
@@ -70,6 +70,13 @@ def test_a_creature_is_only_judged_against_better_ones_that_live_like_it():
     # Of two equal twins, the younger stays.
     older, younger = standings([creature(0, 1.0, 0.5), creature(1, 1.0, 0.5)])
     assert older == 0 and younger == math.inf
+
+
+def test_a_creature_with_other_limbs_has_its_own_rivals():
+    crowd = [creature(k, 3.0 - 0.1 * k, 0.01 * k) for k in range(5)]
+    odd = replace(crowd[4], number=5, genome=replace(QUADRUPED, id="c5"))
+    alike, other = standings([*crowd, odd])[4:]
+    assert other > 20 * alike
 
 
 def test_parents_are_drawn_from_the_half_that_brings_the_most():

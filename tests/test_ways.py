@@ -1,10 +1,12 @@
+import numpy as np
 import pytest
 import torch
 
-from creatures import BRANCHED
+from creatures import BRANCHED, QUADRUPED, SIMPLE
 from evolving_creatures.course import make_course
 from evolving_creatures.meadow import EACH, PLACES, make_meadow
-from evolving_creatures.ways import Observer, gap
+from evolving_creatures.mutation import Mutator
+from evolving_creatures.ways import Observer, gap, limbs
 
 pytestmark = pytest.mark.skipif(not torch.cuda.is_available(), reason="needs an NVIDIA GPU")
 
@@ -12,6 +14,14 @@ pytestmark = pytest.mark.skipif(not torch.cuda.is_available(), reason="needs an 
 def test_the_gap_between_two_ways_is_a_distance():
     one, other = {"a": 0.0, "b": 1.0}, {"b": 0.6, "a": 0.3}
     assert gap(one, one) == 0 and gap(one, other) == gap(other, one) == pytest.approx(0.5)
+
+
+def test_limbs_count_by_how_long_they_are():
+    assert limbs(SIMPLE) == limbs(BRANCHED) == 1  # blocks in a row, without a fork
+    assert limbs(QUADRUPED) == pytest.approx(4)
+    for seed in range(10):
+        stub = Mutator("c", np.random.default_rng(seed)).add_block(QUADRUPED)
+        assert 3.7 < limbs(stub) < 4.8
 
 
 @pytest.fixture(params=["plane", "steps", "meadow"])
