@@ -27,7 +27,7 @@ def test_the_better_life_is_kept(tmp_path, monkeypatch, reached, kept):
         assert decisions == {"moved": 20, "inherited": 20, "blank": 50}[name]
         return SimpleNamespace(name=name, save=lambda path: saved.append(name))
 
-    def evaluate(genome, brain, seed, record, kinds):
+    def evaluate(genome, brain, record, kinds):
         assert not record
         traces = torch.full((life.FINE_DECISIONS, 4), reached[brain.name])
         lengths = torch.full((4,), life.FINE_DECISIONS)
@@ -36,7 +36,7 @@ def test_the_better_life_is_kept(tmp_path, monkeypatch, reached, kept):
     monkeypatch.setattr(life, "live", live)
     monkeypatch.setattr(life, "evaluate", evaluate)
     monkeypatch.setattr(life.Brain, "load", lambda path: "the parent's brain")
-    order = life.Order(SIMPLE, tmp_path / "b", Path("p"), 20, 0, 0, afresh=50)
+    order = life.Order(SIMPLE, tmp_path / "b", Path("p"), 20, 0, afresh=50)
     outcome = life.rear(replace(order, moved="moved" in reached))
     assert outcome.score == max(reached.values()) and saved == [kept]
     assert outcome.details["lives"] == list(reached.values())

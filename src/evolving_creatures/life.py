@@ -28,7 +28,6 @@ class Order:
     parent: Path | None  # brain to inherit, or None to start from scratch
     decisions: int
     seed: int
-    course: int  # shared by a whole generation
     to_beat: float = float("inf")  # best score of its living rivals
     kinds: tuple[str, ...] = ()  # blocks of the courses, or a meadow; none for endless flat ground
     moved: bool = False  # the parent lived in another scenery: two lives, and the better is kept
@@ -52,12 +51,12 @@ def rear(order: Order) -> Outcome:
     if order.moved:
         # Most do better once they learn again what senses usually say, but some lose their gait.
         lives.insert(0, (parent, order.decisions, True))
-    course, ends = EVALUATION_SEED + order.course, []
+    ends = []
     for teacher, decisions, moved in lives:
         born = time.perf_counter()
         brain = live(genome, decisions, order.seed, teacher, kinds=order.kinds, moved=moved)
         training += time.perf_counter() - born
-        score = evaluate(genome, brain, course, record=bool(order.film), kinds=order.kinds)
+        score = evaluate(genome, brain, record=bool(order.film), kinds=order.kinds)
         ends.append((score, brain))
     score, brain = max(ends, key=lambda end: (not end[0].broken, end[0].value))
     details = {
@@ -73,7 +72,7 @@ def rear(order: Order) -> Outcome:
     if reason is None:
         brain.save(order.brain)
         if order.film and score.value > order.film_above:
-            save_typical(genome, score, course, order.film, order.kinds)
+            save_typical(genome, score, order.film, order.kinds)
     torch.cuda.empty_cache()  # bodies differ, so their buffers are rarely reusable
     return Outcome(round(score.value, 4), reason, details)
 
@@ -87,30 +86,24 @@ def _suspicion(genome: Genome, brain: Brain, score: Score, order: Order) -> str 
         return "unrealistic speed"
     if score.value > order.to_beat:
         coarse = score.after(FINE_DECISIONS)
-        seed = EVALUATION_SEED + order.course
         fine = evaluate(
-            genome, brain, seed, decisions=FINE_DECISIONS, step=FINE_STEP, kinds=order.kinds
+            genome, brain, decisions=FINE_DECISIONS, step=FINE_STEP, kinds=order.kinds
         ).value
         if fine < FINE_SHARE * coarse and coarse > NOTICEABLE:
             return f"finer physics disagrees: {fine:.2f} instead of {coarse:.2f} in 20 s"
     return None
 
 
-def film(
-    genome: Genome, brain: Path, course: int, output: Path, kinds: tuple[str, ...] = ()
-) -> None:
+def film(genome: Genome, brain: Path, output: Path, kinds: tuple[str, ...] = ()) -> None:
     """Save the run closest to the creature's score."""
-    seed = EVALUATION_SEED + course
-    score = evaluate(genome, Brain.load(brain), seed, record=True, kinds=kinds)
-    save_typical(genome, score, seed, output, kinds)
+    score = evaluate(genome, Brain.load(brain), record=True, kinds=kinds)
+    save_typical(genome, score, output, kinds)
 
 
-def save_typical(
-    genome: Genome, score: Score, seed: int, output: Path, kinds: tuple[str, ...] = ()
-) -> None:
-    run, unit = score.typical_run, "meals" if score.meals else "distance"
+def save_typical(genome: Genome, score: Score, output: Path, kinds: tuple[str, ...] = ()) -> None:
+    seed, run, unit = EVALUATION_SEED, score.typical_run, "meals" if score.meals else "distance"
     frames, eaten = score.recorder.run(run, score.lengths[run].item())
     shown = {unit: score.value, "runs": len(score.results)}
     # Evaluation runs one creature on each course.
-    course = courses(seed, kinds)[run] if kinds else None
+    course = courses(seed, kinds, len(score.results))[run] if kinds else None
     make_replay(genome, frames, seed, shown, course, eaten).save(output)
