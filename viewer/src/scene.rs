@@ -1,41 +1,35 @@
-//! What is on stage: gray tiles, soft light, and a see-through creature.
+//! What is on stage: a lawn in the sun, and a see-through creature.
 //!
-//! The style follows the 2013 videos of muscle-driven bipeds: pale translucent blocks around blue
-//! bones, and red muscles that hug these bones, shorten and swell.
+//! The creature follows the 2013 videos of muscle-driven bipeds: pale translucent blocks around
+//! blue bones, and red muscles that hug these bones, shorten and swell.
 
-use std::f32::consts::FRAC_PI_2;
+use std::f32::consts::{FRAC_PI_2, PI};
 
 use bevy::{
-    asset::RenderAssetUsages,
-    camera::{Exposure, visibility::NoFrustumCulling},
-    core_pipeline::tonemapping::Tonemapping,
-    image::{ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor},
+    camera::visibility::NoFrustumCulling,
+    core_pipeline::tonemapping::{DebandDither, Tonemapping},
     input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll, MouseScrollUnit},
     light::{CascadeShadowConfigBuilder, DirectionalLightShadowMap, NotShadowCaster},
-    math::Affine2,
+    mesh::VertexAttributeValues,
     prelude::*,
-    render::render_resource::{Extent3d, TextureDimension, TextureFormat},
 };
 
 use crate::{
     course::Piece,
+    grass,
     muscle::{self, Build},
+    paint::{self, Kind, Paint},
     playback::Playback,
     replay::{Eye, Pose, RAYS, Replay, Seen, Spot},
 };
 
-pub const HORIZON: Color = Color::srgb(0.985, 0.99, 1.0);
-const FLESH: Color = Color::srgba(0.66, 0.81, 0.94, 0.27);
-const EDGE: Color = Color::srgba(0.45, 0.63, 0.80, 0.42);
-const BONE: Color = Color::srgb(0.02, 0.30, 0.68);
+const BONE: LinearRgba = LinearRgba::rgb(0.020, 0.088, 0.390);
+const WHITE: LinearRgba = LinearRgba::rgb(0.90, 0.91, 0.89);
 const ON_GROUND: Color = Color::srgba(0.95, 0.60, 0.10, 0.55);
 const ON_WATER: Color = Color::srgba(0.05, 0.45, 0.95, 0.75);
 const ON_FOOD: Color = Color::srgba(0.30, 0.62, 0.05, 0.9);
-const EDGE_RADIUS: f32 = 0.0011; // m
 const SIGHT: f32 = 5.0; // m; rays that go further see nothing
-const GROUND_SIZE: f32 = 400.0;
-const SQUARE: f32 = 0.5;
-const TILE: u32 = 512; // pixels for two by two squares
+const GROUND_SIZE: f32 = 2000.0;
 
 #[derive(Resource)]
 pub struct CurrentReplay(pub Replay);
@@ -45,7 +39,7 @@ pub struct CurrentReplay(pub Replay);
 pub struct Shown(pub Pose);
 
 /// Leaves the stage with the replay it belongs to.
-#[derive(Component)]
+#[derive(Component, Clone)]
 pub struct OfReplay;
 
 /// Marks shown on demand.
@@ -86,25 +80,13 @@ pub fn stage_rotation() -> Quat {
 }
 
 /// Stretches a rod one meter long and one meter wide between two points.
-fn between(start: Vec3, end: Vec3, radius: f32) -> Transform {
+pub fn between(start: Vec3, end: Vec3, radius: f32) -> Transform {
     let line = end - start;
     Transform {
         translation: start.midpoint(end),
         rotation: Quat::from_rotation_arc(Vec3::Y, line.normalize_or(Vec3::Y)),
         scale: Vec3::new(radius, line.length(), radius),
     }
-}
-
-/// The twelve edges of a box around the origin.
-fn edges(size: Vec3) -> impl Iterator<Item = (Vec3, Vec3)> {
-    (0..12).map(move |i| {
-        let (axis, half) = (i / 4, size / 2.0);
-        let mut corner = Vec3::ZERO;
-        corner[(axis + 1) % 3] = if i % 2 == 0 { 1.0 } else { -1.0 } * half[(axis + 1) % 3];
-        corner[(axis + 2) % 3] = if i / 2 % 2 == 0 { 1.0 } else { -1.0 } * half[(axis + 2) % 3];
-        let along = Vec3::AXES[axis] * half[axis];
-        (corner - along, corner + along)
-    })
 }
 
 /// Makes a bone long enough to hold the muscles attached along it.
@@ -115,44 +97,44 @@ fn reach([from, to]: [f32; 2], held: impl Iterator<Item = f32>, radius: f32) -> 
 }
 
 /// Meshes and materials that many parts share.
-struct Look {
+pub struct Look {
     cube: Handle<Mesh>,
-    rod: Handle<Mesh>,
+    pub rod: Handle<Mesh>,
+    bone: Handle<Mesh>,
     ball: Handle<Mesh>,
-    flesh: Handle<StandardMaterial>,
-    edge: Handle<StandardMaterial>,
-    bone: Handle<StandardMaterial>,
-    muscle: Handle<StandardMaterial>,
-    white: Handle<StandardMaterial>,
-    black: Handle<StandardMaterial>,
+    flesh: Handle<Paint>,
+    blue: Handle<Paint>,
+    muscle: Handle<Paint>,
+    eye: Handle<Paint>,
 }
 
 impl Look {
-    fn new(meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>) -> Self {
-        let mut paint = |base_color: Color, perceptual_roughness: f32| {
-            let see_through = base_color.alpha() < 1.0;
-            let alpha_mode = if see_through { AlphaMode::Blend } else { AlphaMode::Opaque };
-            materials.add(StandardMaterial {
-                base_color,
-                alpha_mode,
-                perceptual_roughness,
-                reflectance: 0.35,
-                unlit: base_color == EDGE,
-                ..default()
-            })
-        };
+    fn new(meshes: &mut Assets<Mesh>, paints: &mut Assets<Paint>) -> Self {
         Self {
             cube: meshes.add(Cuboid::new(1.0, 1.0, 1.0)),
             rod: meshes.add(Cylinder::new(1.0, 1.0)),
+            bone: meshes.add(shaft()),
             ball: meshes.add(Sphere::new(1.0).mesh().uv(32, 18)),
-            flesh: paint(FLESH, 0.5),
-            edge: paint(EDGE, 0.5),
-            bone: paint(BONE, 0.45),
-            muscle: paint(Color::WHITE, 0.5), // the mesh holds the colors
-            white: paint(Color::srgb(0.97, 0.97, 0.95), 0.25),
-            black: paint(Color::srgb(0.04, 0.04, 0.06), 0.15),
+            flesh: paints.add(Paint::new(Kind::Glass)),
+            blue: paints.add(Paint::solid(BONE, 0.4)),
+            muscle: paints.add(Paint::solid(LinearRgba::WHITE, 0.6)), // the mesh holds the colors
+            eye: paints.add(Paint::eye(WHITE)),
         }
     }
+}
+
+/// A rod one meter long and one meter wide, a little thinner in its middle.
+fn shaft() -> Mesh {
+    let mut mesh = Cylinder::new(1.0, 1.0).mesh().segments(12).without_caps().build();
+    if let Some(VertexAttributeValues::Float32x3(positions)) =
+        mesh.attribute_mut(Mesh::ATTRIBUTE_POSITION)
+    {
+        for [x, y, z] in positions {
+            let waist = 1.0 - 0.16 * (PI * (*y + 0.5)).sin();
+            (*x, *z) = (*x * waist, *z * waist);
+        }
+    }
+    mesh
 }
 
 pub fn clear(mut commands: Commands, old: Query<Entity, With<OfReplay>>) {
@@ -166,9 +148,10 @@ pub fn spawn_creature(
     replay: Res<CurrentReplay>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
+    mut paints: ResMut<Assets<Paint>>,
 ) {
     let header = &replay.0.header;
-    let look = Look::new(&mut meshes, &mut materials);
+    let look = Look::new(&mut meshes, &mut paints);
     let turn = Transform::from_rotation(stage_rotation());
     let stage = commands.spawn((Stage, OfReplay, turn, Visibility::default())).id();
 
@@ -178,23 +161,13 @@ pub fn spawn_creature(
         let middle = Vec3::X * (header.gap + size.x / 2.0);
         let entity = commands
             .spawn((Part::Block(i), Transform::default(), Visibility::default(), ChildOf(stage)))
-            .with_children(|parent| {
-                // Bones and muscles cast shadows; flesh lets light through.
-                parent.spawn((
-                    Mesh3d(look.cube.clone()),
-                    MeshMaterial3d(look.flesh.clone()),
-                    Transform::from_translation(middle).with_scale(size),
-                    NotShadowCaster,
-                ));
-                for (start, end) in edges(size) {
-                    parent.spawn((
-                        Mesh3d(look.rod.clone()),
-                        MeshMaterial3d(look.edge.clone()),
-                        between(middle + start, middle + end, EDGE_RADIUS),
-                        NotShadowCaster,
-                    ));
-                }
-            })
+            // Bones and muscles cast shadows; flesh lets light through.
+            .with_child((
+                Mesh3d(look.cube.clone()),
+                MeshMaterial3d(look.flesh.clone()),
+                Transform::from_translation(middle).with_scale(size),
+                NotShadowCaster,
+            ))
             .id();
         blocks.push(entity);
     }
@@ -214,15 +187,15 @@ pub fn spawn_creature(
         }
         commands.entity(blocks[start.block]).with_children(|parent| {
             parent.spawn((
-                Mesh3d(look.rod.clone()),
-                MeshMaterial3d(look.bone.clone()),
+                Mesh3d(look.bone.clone()),
+                MeshMaterial3d(look.blue.clone()),
                 between(from, to, radius),
             ));
             for tip in [from, to] {
                 parent.spawn((
                     Mesh3d(look.ball.clone()),
-                    MeshMaterial3d(look.bone.clone()),
-                    Transform::from_translation(tip).with_scale(Vec3::splat(1.12 * radius)),
+                    MeshMaterial3d(look.blue.clone()),
+                    Transform::from_translation(tip).with_scale(Vec3::splat(1.22 * radius)),
                 ));
             }
         });
@@ -270,14 +243,17 @@ pub fn spawn_creature(
         }
     }
 
-    let mark =
-        StandardMaterial { base_color: Color::srgb(0.10, 0.10, 0.12), unlit: true, ..default() };
-    // Pulled about a tenth closer to the eye, so that nothing hides the center of mass.
-    let on_top = StandardMaterial { depth_bias: 1_000_000.0, ..mark.clone() };
+    // Pulled about a tenth closer to the eye, so that neither flesh nor grass hides it.
+    let mark = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.10, 0.10, 0.12),
+        unlit: true,
+        depth_bias: 1_000_000.0,
+        ..default()
+    });
     commands.spawn((
         Part::Center,
         Mesh3d(look.ball),
-        MeshMaterial3d(materials.add(on_top)),
+        MeshMaterial3d(mark.clone()),
         Transform::from_scale(Vec3::splat(0.010)),
         Visibility::Hidden,
         NotShadowCaster,
@@ -286,7 +262,7 @@ pub fn spawn_creature(
     commands.spawn((
         Part::Plumb,
         Mesh3d(meshes.add(Annulus::new(0.022, 0.030))),
-        MeshMaterial3d(materials.add(mark)),
+        MeshMaterial3d(mark),
         Transform::default(),
         Visibility::Hidden,
         NotShadowCaster,
@@ -297,18 +273,14 @@ pub fn spawn_creature(
 /// Sunk in the flesh, so that only its front comes out of the block.
 fn spawn_eye(commands: &mut Commands, look: &Look, block: Entity, eye: &Eye, radius: f32) {
     let outward = Vec3::from(eye.outward);
-    let center = Vec3::from(eye.spot.position) - 0.45 * radius * outward;
-    for (material, place, size) in [
-        (&look.white, center, radius),
-        (&look.black, center + 0.62 * radius * outward, 0.55 * radius),
-    ] {
-        commands.spawn((
-            Mesh3d(look.ball.clone()),
-            MeshMaterial3d(material.clone()),
-            Transform::from_translation(place).with_scale(Vec3::splat(size)),
-            ChildOf(block),
-        ));
-    }
+    commands.spawn((
+        Mesh3d(look.ball.clone()),
+        MeshMaterial3d(look.eye.clone()),
+        Transform::from_translation(Vec3::from(eye.spot.position) - 0.45 * radius * outward)
+            .with_rotation(Quat::from_rotation_arc(Vec3::Z, outward))
+            .with_scale(Vec3::splat(radius)),
+        ChildOf(block),
+    ));
 }
 
 fn place(spot: &Spot, pose: &Pose) -> Vec3 {
@@ -320,24 +292,24 @@ fn place_all(spots: &[Spot; 4], pose: &Pose) -> [Vec3; 4] {
     spots.each_ref().map(|spot| place(spot, pose))
 }
 
-/// What gives a part its shape and its color.
-type Painted<'a> = (&'a Mesh3d, &'a MeshMaterial3d<StandardMaterial>);
+/// What gives a muscle its shape and a ray its color.
+type Painted<'a> = (Option<&'a Mesh3d>, Option<&'a MeshMaterial3d<StandardMaterial>>);
 
 pub fn show_pose(
     replay: Res<CurrentReplay>,
     playback: Res<Playback>,
     mut shown: ResMut<Shown>,
-    mut parts: Query<(&Part, &mut Transform, Option<Painted>)>,
+    mut parts: Query<(&Part, &mut Transform, Painted)>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
     shown.0 = replay.0.pose(playback.position);
     let pose = &shown.0;
-    for (part, mut transform, look) in &mut parts {
+    for (part, mut transform, (mesh, material)) in &mut parts {
         match part {
             Part::Block(i) => (transform.translation, transform.rotation) = pose.blocks[*i],
             Part::Muscle { index, stops, build } => {
-                if let Some(mut mesh) = look.and_then(|(mesh, _)| meshes.get_mut(&mesh.0)) {
+                if let Some(mut mesh) = mesh.and_then(|mesh| meshes.get_mut(&mesh.0)) {
                     let effort = pose.activations[*index];
                     muscle::show(&mut mesh, build, place_all(stops, pose), effort);
                 }
@@ -355,7 +327,7 @@ pub fn show_pose(
                 let radius = if distance < SIGHT { 0.0014 } else { 0.0 };
                 let start = place(eye, pose);
                 *transform = between(start, start + direction * distance, radius);
-                if let Some(mut m) = look.and_then(|(_, m)| materials.get_mut(&m.0)) {
+                if let Some(mut m) = material.and_then(|m| materials.get_mut(&m.0)) {
                     m.base_color = match seen {
                         Seen::Ground => ON_GROUND,
                         Seen::Water => ON_WATER,
@@ -395,44 +367,39 @@ pub fn spawn_ground(
     mut commands: Commands,
     replay: Res<CurrentReplay>,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut paints: ResMut<Assets<Paint>>,
     mut images: ResMut<Assets<Image>>,
-    mut texture: Local<Option<Handle<Image>>>,
+    mut lawns: Local<Option<grass::Lawns>>,
 ) {
-    let texture = texture.get_or_insert_with(|| images.add(tiles())).clone();
-    let ground = StandardMaterial {
-        base_color_texture: Some(texture),
-        perceptual_roughness: 0.95,
-        reflectance: 0.05,
-        ..default()
-    };
-    if let Some(course) = &replay.0.course {
+    let course = replay.0.course.as_ref();
+    let map = images.add(paint::map(course));
+    let lawns = lawns.get_or_insert_with(|| grass::sow_all(&mut meshes));
+    let blades = paints.add(Paint::land(Kind::Grass, map.clone(), course));
+    grass::spawn(&mut commands, lawns, blades, OfReplay);
+    if let Some(course) = course {
+        let look = Look::new(&mut meshes, &mut paints);
         let turn = Transform::from_rotation(stage_rotation());
         commands.spawn((OfReplay, turn, Visibility::default())).with_children(|stage| {
-            course.spawn(stage, &mut meshes, &mut materials, ground, SQUARE);
+            course.spawn(stage, &mut meshes, &mut paints, map, &look);
         });
     } else {
         commands.spawn((
             OfReplay,
             Mesh3d(meshes.add(Plane3d::default().mesh().size(GROUND_SIZE, GROUND_SIZE))),
-            MeshMaterial3d(materials.add(StandardMaterial {
-                uv_transform: Affine2::from_scale(Vec2::splat(GROUND_SIZE / (2.0 * SQUARE))),
-                ..ground
-            })),
+            MeshMaterial3d(paints.add(Paint::land(Kind::Ground, map, None))),
         ));
     }
 }
 
-pub fn spawn_surroundings(mut commands: Commands, replay: Res<CurrentReplay>) {
-    commands.insert_resource(ClearColor(HORIZON));
-    commands.insert_resource(GlobalAmbientLight {
-        color: Color::srgb(0.93, 0.96, 1.0),
-        brightness: 520.0,
-        ..default()
-    });
+pub fn spawn_surroundings(
+    mut commands: Commands,
+    replay: Res<CurrentReplay>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut paints: ResMut<Assets<Paint>>,
+) {
     commands.insert_resource(DirectionalLightShadowMap { size: 4096 });
     commands.spawn((
-        DirectionalLight { illuminance: 3_600.0, shadow_maps_enabled: true, ..default() },
+        DirectionalLight { shadow_maps_enabled: true, ..default() },
         CascadeShadowConfigBuilder {
             num_cascades: 2,
             first_cascade_far_bound: 5.0,
@@ -440,7 +407,7 @@ pub fn spawn_surroundings(mut commands: Commands, replay: Res<CurrentReplay>) {
             ..default()
         }
         .build(),
-        Transform::from_xyz(-1.6, 4.0, 2.6).looking_at(Vec3::ZERO, Vec3::Y),
+        Transform::from_translation(paint::SUN).looking_at(Vec3::ZERO, Vec3::Y),
     ));
     let reach: f32 = replay.0.header.genome.blocks.iter().map(|b| b.size[0]).sum();
     let view = View {
@@ -450,74 +417,21 @@ pub fn spawn_surroundings(mut commands: Commands, replay: Res<CurrentReplay>) {
         distance: (1.0 + 1.1 * reach).clamp(1.3, 12.0),
         follow: true,
     };
-    commands.spawn((
+    let camera = (
         Camera3d::default(),
         Msaa::Sample8,
-        Tonemapping::Linear,
-        Exposure::default(),
+        (Tonemapping::None, DebandDither::Disabled), // `look.wesl` does it
         Projection::from(PerspectiveProjection { fov: 0.55, near: 0.02, ..default() }),
-        DistanceFog {
-            color: HORIZON,
-            falloff: FogFalloff::Linear { start: 12.0, end: 90.0 },
-            ..default()
-        },
         view.transform(),
         view,
-    ));
-}
-
-/// Two by two gray tiles with a fine joint between them, and every smaller size computed ahead:
-/// without these the far ground would shimmer.
-fn tiles() -> Image {
-    let mut size = TILE;
-    let mut level: Vec<f32> = (0..size * size)
-        .map(|i| {
-            let (x, y, side) = (i % size, i / size, size / 2);
-            let joint = [x % side, y % side].iter().any(|&k| k < 2 || k >= side - 2);
-            match (joint, (x / side + y / side).is_multiple_of(2)) {
-                (true, _) => 0.500,
-                (_, true) => 0.600,
-                _ => 0.555,
-            }
-        })
-        .collect();
-    let (mut data, mut levels) = (Vec::new(), 0);
-    loop {
-        for shade in &level {
-            let gray = (shade * 255.0) as u8;
-            data.extend([gray, gray, gray + 1, 255]);
-        }
-        levels += 1;
-        if size == 1 {
-            break;
-        }
-        let at = |x: u32, y: u32| level[(y * size + x) as usize];
-        let half = size / 2;
-        level = (0..half * half)
-            .map(|i| (2 * (i % half), 2 * (i / half)))
-            .map(|(x, y)| (at(x, y) + at(x + 1, y) + at(x, y + 1) + at(x + 1, y + 1)) / 4.0)
-            .collect();
-        size = half;
-    }
-    let extent = Extent3d { width: TILE, height: TILE, depth_or_array_layers: 1 };
-    let mut image = Image::new_uninit(
-        extent,
-        TextureDimension::D2,
-        TextureFormat::Rgba8UnormSrgb,
-        RenderAssetUsages::RENDER_WORLD,
     );
-    image.data = Some(data);
-    image.texture_descriptor.mip_level_count = levels;
-    image.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
-        address_mode_u: ImageAddressMode::Repeat,
-        address_mode_v: ImageAddressMode::Repeat,
-        mag_filter: ImageFilterMode::Linear,
-        min_filter: ImageFilterMode::Linear,
-        mipmap_filter: ImageFilterMode::Linear,
-        anisotropy_clamp: 16,
-        ..default()
-    });
-    image
+    // The sky goes wherever the camera goes.
+    commands.spawn(camera).with_child((
+        Mesh3d(meshes.add(Sphere::new(GROUND_SIZE))),
+        MeshMaterial3d(paints.add(Paint::new(Kind::Sky))),
+        NotShadowCaster,
+        NoFrustumCulling,
+    ));
 }
 
 /// An orbiting camera that can follow the creature.
@@ -587,14 +501,5 @@ mod tests {
         assert_eq!(reach([0.0, 0.2], [0.05, 0.15].into_iter(), 0.01), (0.0, 0.2));
         let (from, to) = reach([0.03, 0.2], [0.01, 0.22].into_iter(), 0.01);
         assert!((from - 0.017).abs() < 1e-6 && (to - 0.213).abs() < 1e-6);
-    }
-
-    #[test]
-    fn a_box_has_twelve_edges_of_the_right_lengths() {
-        let size = Vec3::new(0.4, 0.2, 0.1);
-        let lengths: Vec<f32> = edges(size).map(|(a, b)| a.distance(b)).collect();
-        assert_eq!(lengths.len(), 12);
-        assert!((lengths.iter().sum::<f32>() - 4.0 * size.element_sum()).abs() < 1e-5);
-        assert!(edges(size).all(|(a, b)| a.abs() == size / 2.0 && b.abs() == size / 2.0));
     }
 }

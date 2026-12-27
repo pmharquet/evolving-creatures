@@ -529,6 +529,7 @@ mod tests {
     use super::*;
     use crate::{
         live::tests::{folder, write, write_as},
+        paint::Paint,
         replay::{Block, Muscle, Sense, tests::sample},
         scene::{Part, Stage},
         tree::{self, tests::write_archive},
@@ -543,6 +544,7 @@ mod tests {
             .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO))
             .init_resource::<Assets<Mesh>>()
             .init_resource::<Assets<StandardMaterial>>()
+            .init_resource::<Assets<Paint>>()
             .init_resource::<Assets<Image>>()
             .init_resource::<AccumulatedMouseMotion>()
             .init_resource::<AccumulatedMouseScroll>()

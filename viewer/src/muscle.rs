@@ -9,9 +9,9 @@ use bevy::{
     asset::RenderAssetUsages, mesh::Indices, prelude::*, render::render_resource::PrimitiveTopology,
 };
 
-const TENDON: LinearRgba = LinearRgba::rgb(0.60, 0.64, 0.67);
-const AT_REST: LinearRgba = LinearRgba::rgb(0.22, 0.035, 0.035);
-const AT_WORK: LinearRgba = LinearRgba::rgb(0.80, 0.03, 0.02);
+const TENDON: LinearRgba = LinearRgba::rgb(0.66, 0.66, 0.62);
+const AT_REST: LinearRgba = LinearRgba::rgb(0.25, 0.018, 0.018);
+const AT_WORK: LinearRgba = LinearRgba::rgb(0.92, 0.036, 0.018);
 const HALF: usize = 36; // rings on each side of the joint
 const RINGS: usize = 2 * HALF + 1;
 const SIDES: usize = 18;

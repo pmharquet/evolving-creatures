@@ -4,6 +4,7 @@ use bevy::prelude::*;
 
 use crate::{
     muscle,
+    paint::Paint,
     playback::Playback,
     replay::Replay,
     scene::{self, CurrentReplay, Part, Shown, Stage},
@@ -21,6 +22,7 @@ pub fn drawn_poses(replay: Replay) -> Vec<u8> {
     app.add_plugins((MinimalPlugins, TransformPlugin))
         .init_resource::<Assets<Mesh>>()
         .init_resource::<Assets<StandardMaterial>>()
+        .init_resource::<Assets<Paint>>()
         .insert_resource(Shown(replay.pose(0.0)))
         .insert_resource(Playback::new(frames - 1, rate))
         .insert_resource(CurrentReplay(replay))
