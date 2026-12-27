@@ -216,9 +216,13 @@ of the runs before, which descend from six of the first sixteen walkers.
 | 0 | 0.76 | 3.52 | 16 of 32 | 6 |
 | 1 | 1.80 | 4.37 | 30 of 64 | 5 |
 | 2 | 3.41 | 5.70 | 32 of 64 | 5 |
+| 3 | 4.74 | 7.16 | 31 of 64 | 5 |
+| 4 | 5.20 | 9.68 | 29 of 64 | 4 |
+| 5 | 5.77 | 10.19 | 21 of 64 | 4 |
+| 6 | 5.92 | **10.37** | 23 of 64 | 3 |
 
-Two generations were enough to pass the first evolution, and one family no longer takes everything.
-Three ways of living are left, with a leader each:
+Two generations were enough to pass the first evolution. After the third one, three ways of living
+were left, with a leader each:
 
 ![A nine-block jumper, a blind worm and a small upright hopper](ways.jpg)
 
@@ -233,8 +237,35 @@ the water. Leaders of these three ways one generation earlier keep their score e
 1.77 meals in 256 other meadows, for 4.37, 2.66 and 1.68. With physics five times finer, they keep 88
 to 98% of it.
 
-The first way still holds 55 places of 64. The two others only had a few births each, and
-gained ground with them.
+**Creatures stopped getting trapped, without any rule for it.** With champion c328, 11 to 15% of lives
+end on the spot, for 58% with c548. It eats 10.7 times in 256 other meadows, for 10.2 at home.
+
+**They live by their eyes.** Evolution started from creatures with two eyes at most, and its best ones
+have three or four. When food becomes invisible to them, c250 falls from 7.16 to 0.76 meals, and the
+small hopper c243 from 2.41 to 0.22. Blind ones stay near 3: they bump into the food that fills the pond.
+
+### One body, polished over and over
+
+After seven generations, the twelve best creatures all came from c12, and eleven had no block that it
+did not have. 62 of the 64 living ones had the same outline, a trunk with two free ends. Learning and
+fine tuning had done nearly everything.
+
+- **There was no room left.** Champion c421 weighs 27 kg, for a limit of 30, and 23 of them are muscle.
+  On it, nine new blocks out of ten were refused as too heavy, and seven accepted ones were all stubs
+  of 6 cm.
+- **Weight was a battery.** The reserve of energy grew with weight, muscles included. With the reserve
+  of a creature of 10 kg, c421 falls from 10.4 to 3.9 meals; one of 10 kg gains nothing from a larger
+  one, 3.2 for 3.0.
+- **A new limb first costs meals.** A full copy of one of its limbs brings c421 down to nearly nothing
+  at birth, then to 4.1, 4.7 and 5.5 meals after each of three lives. Judged against bodies that have
+  practiced for fifteen, it would soon be gone.
+
+So bodies may now weigh 60 kg, all have the same reserve, limbs can be copied, and creatures are judged
+against those with as many limbs.
+
+Exploration noise grows from life to life, up to 34 where a command of 3 already saturates a muscle. It
+looked like a flaw, but commands grow with it: with less noise, the same four-limbed child stays at
+0.4 meals instead of 5.5.
 
 ## Senses
 
