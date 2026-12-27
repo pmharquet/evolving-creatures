@@ -1,7 +1,9 @@
 """Brains that follow their body: files on disk, and weights handed from parent to child."""
 
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from types import MappingProxyType
 
 import torch
 
@@ -53,11 +55,17 @@ def blank(wiring: Wiring, initial_std: float = 0.6) -> ActorCritic:
 
 
 @torch.no_grad()
-def inherit(parent: Brain, wiring: Wiring, moved: bool = False) -> ActorCritic:
+def inherit(
+    parent: Brain,
+    wiring: Wiring,
+    moved: bool = False,
+    twins: Mapping[str, str] = MappingProxyType({}),
+) -> ActorCritic:
     """A child's network that behaves like its parent's in the first instant.
 
     Weights follow the ids of senses and muscles. New senses have no effect yet, new muscles
-    stay almost relaxed, and whatever a lost part fed is dropped. What a sense usually says is
+    stay almost relaxed unless they are `twins` of an old one, which they then follow, and
+    whatever a lost part fed is dropped. What a sense usually says is
     settled by the first creature that had it: children learn from thousands of births at once,
     whose jolts would otherwise change how they read every sense, and with it all they do.
     A creature that `moved` to another scenery can learn it again there.
@@ -65,7 +73,12 @@ def inherit(parent: Brain, wiring: Wiring, moved: bool = False) -> ActorCritic:
     child, source, old = blank(wiring), parent.model(), parent.wiring
     senses = _matches(wiring.senses, old.senses)
     states = _matches(wiring.states, old.states)
-    outputs = _matches(wiring.outputs, old.outputs)
+    commands = list(wiring.outputs)
+    for i, name in enumerate(commands):
+        while name not in old.outputs and name in twins:
+            name = twins[name]
+        commands[i] = name
+    outputs = _matches(commands, old.outputs)
     for name in ("actor", "critic"):
         getattr(child, name)[2].load_state_dict(getattr(source, name)[2].state_dict())
     child.critic[4].load_state_dict(source.critic[4].state_dict())

@@ -11,7 +11,7 @@ from dataclasses import replace
 
 import numpy as np
 
-from .anatomy import lever, outward
+from .anatomy import lever, outward, rest_turn
 from .body import check_body
 from .genome import (
     Balance,
@@ -192,6 +192,39 @@ class Mutator:
         muscle = replace(muscle, force=round(float(force)))
         return replace(genome, muscles=(*genome.muscles, muscle))
 
+    def copy_limb(self, genome: Genome) -> Genome:
+        """A second copy of a block and of all it carries, on the same block as the first.
+
+        Animals repeat their parts this way. Its muscles start with the commands of those they
+        were copied from, so it can move from birth. It is a mirror image of the first, across
+        any of the three middles of the block that holds both, or it grows anywhere else on it.
+        """
+        first = self.pick(genome.blocks[1:])
+        names = {first.id: self.name("block")}
+        for block in genome.blocks:
+            if block.parent in names:
+                names[block.id] = self.name("block")
+        across = self.rng.integers(4)
+        mirror, at = across < 3, self.place()
+        blocks, muscles = [], []
+        for block in genome.blocks:
+            if block.id not in names:
+                continue
+            joint = block.joint
+            if mirror:
+                joint = _mirrored(block, across if block is first else 1)
+            elif block is first:
+                joint = replace(joint, at=at, direction=self.turn(outward(at), 0.2))
+            parent = names.get(block.parent, block.parent)
+            blocks.append(replace(block, id=names[block.id], parent=parent, joint=joint))
+            for old in genome.muscles_of(block):
+                new = replace(old, id=self.name("muscle"), block=names[block.id], twin=old.id)
+                side = self.around(180 - old.side, 0) if mirror else old.side
+                muscles.append(replace(new, side=side))
+        return replace(
+            genome, blocks=(*genome.blocks, *blocks), muscles=(*genome.muscles, *muscles)
+        )
+
     def add_sense(self, genome: Genome) -> Genome:
         kind, block = self.pick((Eye, Balance, Touch)), self.pick(genome.blocks).id
         sense: Sense = kind(self.name(kind.type), block, *([self.place()] if kind is Eye else []))
@@ -218,11 +251,13 @@ class Mutator:
 
 Mutation = Callable[[Mutator, Genome], Genome]
 SHARES: dict[Mutation, float] = {
-    Mutator.tune: 55,
-    Mutator.add_block: 14,
-    Mutator.add_muscle: 10,
-    Mutator.add_sense: 9,
-    Mutator.remove: 12,
+    Mutator.tune: 52,
+    Mutator.add_block: 9,
+    Mutator.copy_limb: 10,
+    Mutator.add_muscle: 9,
+    Mutator.add_sense: 8,
+    Mutator.remove: 9,
+    Mutator.cut: 3,
 }
 OVERHAUL: dict[Mutation, float] = {
     Mutator.add_large_block: 1,
@@ -330,6 +365,25 @@ def _without(genome: Genome, gone: set[str]) -> Genome:
     if not smaller.muscles:
         raise InvalidGenome("nothing left to move")
     return smaller
+
+
+def _mirrored(block: Block, across: int) -> Joint:
+    """The joint of a block's mirror image: `across` is the axis of its parent that is reversed.
+    Within the image, left and right are swapped."""
+    joint, there, here = block.joint, np.ones(3), np.array([1, -1, 1])
+    there[across] = -1
+    turn = there[:, None] * rest_turn(block) * here
+    straight = rest_turn(
+        replace(block, joint=replace(joint, direction=tuple(turn[:, 0]), roll=0.0))
+    )
+    rolled = straight.T @ turn
+    return replace(
+        joint,
+        at=tuple(float(v) for v in there * joint.at),
+        direction=tuple(round(float(v), 4) for v in turn[:, 0]),
+        axis=tuple(round(float(v), 4) for v in -there * joint.axis),
+        roll=round(math.degrees(math.atan2(rolled[2, 1], rolled[1, 1])), 1),
+    )
 
 
 def _swap(genome: Genome, old, new) -> Genome:

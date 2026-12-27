@@ -71,6 +71,7 @@ class Muscle:
     end: float  # along the block's bone, likewise
     side: float  # around the block's bone: 0 is its left, 90 its top
     force: float  # N, at full activation
+    twin: str | None = None  # the muscle it was copied from, whose commands it starts with
     power = 0.1
 
     @property
