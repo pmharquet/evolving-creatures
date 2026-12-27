@@ -77,7 +77,7 @@ It only stops to ask when the request is ambiguous enough to change the outcome,
 
 **Branch state before branching off**: `git fetch --prune`, then compare local and remote (`git worktree list`, `git branch -vv`). A local branch that is only behind is fast-forwarded; an unexplained divergence is reported before going further. Always branch from an up-to-date `origin/dev`.
 
-**One folder**: keep a single project folder, with no worktree, copy or leftover trial beside it or in it. When a running evolution forbids switching branches, work in the temporary folder and remove the copy once its PR is open. Why: the user found folders piling up. (#20)
+**Worktrees**: put them inside the project, in `.worktrees/` (ignored by git), never beside it, and remove them once their branch is merged. Why: the user took copies beside the project for other projects. (#20)
 
 **Language**: everything published on GitHub (commits, branches, PRs, issues, comments) is written in English.
 
