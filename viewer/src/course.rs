@@ -274,7 +274,7 @@ impl Course {
                 Transform::from_translation(place).with_rotation(turn),
                 Piece(i),
             ));
-            // In a pond it hangs halfway up: a stalk holds it.
+            // In a pond it hangs off the bottom: a stalk holds it.
             let foot = Vec3::NEG_Z * food::RADIUS;
             let ground = Vec3::NEG_Z * (place.z - self.height(place.x, place.y));
             if ground.distance(foot) > 0.02 {
