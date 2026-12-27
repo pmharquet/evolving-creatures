@@ -14,12 +14,15 @@ use crate::{
     tree::Tree,
 };
 
-pub const INK: Color = Color::srgb(0.13, 0.15, 0.19);
-pub const FAINT: Color = Color::srgb(0.42, 0.45, 0.51);
-pub const PANEL: Color = Color::srgba(1.0, 1.0, 1.0, 0.86);
-const TRACK: Color = Color::srgb(0.84, 0.86, 0.89);
-pub const ACCENT: Color = Color::srgb(0.22, 0.42, 0.80);
-const CHOSEN: Color = Color::srgba(0.22, 0.42, 0.80, 0.16);
+pub const INK: Color = Color::srgb(0.071, 0.153, 0.184);
+pub const FAINT: Color = Color::srgb(0.290, 0.380, 0.410);
+pub const PANEL: Color = Color::srgba(0.925, 0.918, 0.890, 0.92);
+const TRACK: Color = Color::srgb(0.780, 0.790, 0.760);
+pub const ACCENT: Color = Color::srgb(0.130, 0.400, 0.440);
+const CHOSEN: Color = Color::srgba(0.130, 0.400, 0.440, 0.16);
+/// Where the playback is, and a line of descent in the family tree.
+pub const CORAL: Color = Color::srgb(0.780, 0.250, 0.160);
+const KNOB: f32 = 16.0;
 // At once in the list; more would run into the playback bar.
 const LISTED: usize = 9; // generations
 const ALIKE: usize = 8; // species of the generation on stage
@@ -91,6 +94,7 @@ fn row() -> Node {
 
 /// A thin horizontal gauge, filled by `update` below.
 fn gauge(parent: &mut ChildSpawnerCommands, bar: Bar, height: f32) {
+    let knob = matches!(bar, Bar::Timeline);
     let radius = BorderRadius::all(px(height / 2.0));
     parent
         .spawn((
@@ -98,7 +102,7 @@ fn gauge(parent: &mut ChildSpawnerCommands, bar: Bar, height: f32) {
             BackgroundColor(TRACK),
         ))
         .with_children(|track| {
-            track.spawn((
+            let mut filled = track.spawn((
                 bar,
                 Node {
                     width: percent(0),
@@ -108,6 +112,20 @@ fn gauge(parent: &mut ChildSpawnerCommands, bar: Bar, height: f32) {
                 },
                 BackgroundColor(ACCENT),
             ));
+            if knob {
+                filled.with_child((
+                    Node {
+                        position_type: PositionType::Absolute,
+                        right: px(-KNOB / 2.0),
+                        top: px((height - KNOB) / 2.0),
+                        width: px(KNOB),
+                        height: px(KNOB),
+                        border_radius: BorderRadius::MAX,
+                        ..default()
+                    },
+                    BackgroundColor(CORAL),
+                ));
+            }
         });
 }
 
@@ -238,7 +256,7 @@ pub fn spawn_bar(mut commands: Commands) {
                         ..default()
                     },
                 ))
-                .with_children(|t| gauge(t, Bar::Timeline, 8.0));
+                .with_children(|t| gauge(t, Bar::Timeline, 4.0));
                 r.spawn((Live::Clock, text("", 14.0, INK)));
             });
         bar.spawn(row()).with_children(|r| {

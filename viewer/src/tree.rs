@@ -24,11 +24,11 @@ use crate::{
 };
 
 type Ink = [u8; 3];
-const PAPER: Ink = [252, 252, 253];
-const RULE: Ink = [232, 234, 238];
-const NEAR: Ink = [203, 208, 216]; // of a creature that goes nowhere
-const FAR: Ink = [24, 84, 190]; // of the one that goes furthest
-const LINE: Ink = [215, 45, 45];
+const PAPER: Ink = [240, 238, 231];
+const RULE: Ink = [220, 218, 209];
+const NEAR: Ink = [186, 194, 190]; // of a creature that goes nowhere
+const FAR: Ink = [16, 84, 96]; // of the one that goes furthest
+const LINE: Ink = [199, 64, 41];
 // Around the tree, in logical pixels: room for the title and for the legend.
 const MARGIN: (Vec2, Vec2) = (Vec2::new(40.0, 96.0), Vec2::new(40.0, 56.0));
 // Above and below, where a tree seen up close must not run into the words.
