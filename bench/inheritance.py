@@ -19,7 +19,6 @@ import numpy as np
 import warp as wp
 
 from evolving_creatures.archive import Archive
-from evolving_creatures.evolution import Settings
 from evolving_creatures.genome import Genome
 from evolving_creatures.training import evaluate, live
 
@@ -38,16 +37,18 @@ def main() -> None:
     args = parser.parse_args()
 
     with Archive(args.folder) as archive:
-        settings = Settings(**archive.get("settings"))
+        settings = archive.get("settings")
         born = [c for c in archive.creatures("generation > 0") if None not in c.details["lives"]]
     lives = [c.details["lives"] for c in born]
     both = [pair for pair in lives if len(pair) == 2]
     same = [c for c, life in zip(born, lives, strict=True) if len(life) == 1]
     size = min(args.children, len(same))
     chosen = np.random.default_rng(0).choice(len(same), size=size, replace=False)
-    with ProcessPoolExecutor(settings.together, get_context("spawn")) as pool:
+    with ProcessPoolExecutor(settings["together"], get_context("spawn")) as pool:
         waiting = [
-            pool.submit(reach, c.genome, settings.blank_life, c.number, tuple(settings.ground))
+            pool.submit(
+                reach, c.genome, settings["blank_life"], c.number, tuple(settings["ground"])
+            )
             for c in (same[i] for i in chosen)
         ]
         again = [life.result() for life in waiting]

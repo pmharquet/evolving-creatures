@@ -63,6 +63,7 @@ def rear(order: Order) -> Outcome:
         "lives": [None if s.broken else round(s.value, 2) for s, _ in ends],
         "worst_tenth": round(score.results.quantile(0.1).item(), 3),
         "steady_share": round(score.steady_share, 3),
+        "way": score.way,
         "seconds_lived": round(score.lengths.float().mean().item() * 0.02, 1),
         "joules_spent": round(score.energy.mean().item()),
         "training_seconds": round(training, 1),

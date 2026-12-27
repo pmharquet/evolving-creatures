@@ -54,30 +54,35 @@ starts at 40% of the dimensions founders get, and sizes vary more from parent to
 The first generation is 64 random bodies of 2 to 6 blocks. Later ones are 64 children, four at a
 time on the GPU:
 
-1. Four living creatures are drawn at random; the best is the parent.
+1. The parent is drawn from the half of the living creatures that stands the furthest apart from
+   better ones, see below.
 2. The body gets one to three mutations. A body that breaks a rule is drawn again.
 3. The child inherits the parent's brain and trains for 3 million decisions. If its muscles
    changed, it also lives a second life from a blank brain, 6 million decisions long, and keeps
    the better one.
-4. Its score is the median distance of 64 runs of 60 s, on courses shared by the generation.
-5. It joins the population, and the oldest member retires, however good it is.
+4. Its score is the median distance of 256 runs of 60 s, on the same 256 courses for all creatures
+   of all generations. Training never sees them.
+5. It joins the population, and the creature that stands the least apart leaves.
 
-**One birth in four is for newcomers.** A new kind of body does worse at first than one refined for
-generations, so it would die at once. In each generation, 16 of the 64 births belong to a wave that
-has its own small population:
+**Creatures compete with those that live like them.** Each life is summed up in a few numbers: how it
+moves, and in a meadow where it finds its food ([ways.py](../src/evolving_creatures/ways.py)). None
+describes the body. A creature stands as far apart as the mean gap to the three creatures that live
+most like it among those that do better. So one with a better twin leaves first, however good it is,
+and a clumsy one stays as long as nobody does better in its own way. Nothing sets how many ways there
+should be, nor which ones.
 
-- The first 16 are 8 random bodies and 8 living ones changed beyond recognition: two to four large
-  changes among a full-size block added, a block cut with all it carries, and a block with other
-  dimensions. All start with a blank brain, so that bodies are compared, and not what their
-  ancestors learned.
-- For three generations, they and their children compete only with each other, by the same rules as
-  above. Then they leave this shelter and compete with everyone, and a new wave starts.
+**One birth in four can be a new kind of body** (`--newcomers`): half are random, half are living
+bodies changed beyond recognition, with two to four large changes among a full-size block added, a
+block cut with all it carries, and a block with other dimensions. All start with a blank brain, so
+that bodies are compared, and not what their ancestors learned.
 
-No shape is favored: like all others, newcomers are judged on the distance they cover.
+**The evolutions below used other rules.** The parent was the best of four creatures drawn at random,
+the oldest one left, and each generation was scored on 64 courses of its own. In the third evolution,
+newcomers had a shelter: for three generations, a wave of 16 only competed with itself.
 
-A child can become a parent as soon as it has joined, so a creature alive after 8 generations has
-18 ancestors (median). A score that beats all living creatures is only trusted once physics five
-times finer confirms it; none was rejected. Every creature ever born stays in `archive.db`.
+A child can become a parent as soon as it has joined. A score that beats all living creatures is only
+trusted once physics five times finer confirms it; none was rejected. Every creature ever born stays
+in `archive.db`.
 
 Species are not used to select anything. The viewer only tells them apart to show them; see
 [phase 2](phase-2.md#following-an-evolution).
