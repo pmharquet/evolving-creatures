@@ -58,19 +58,6 @@ def test_new_parts_change_nothing_at_first():
     )
 
 
-def test_a_copied_muscle_follows_the_commands_of_its_twin():
-    parent = trained(PARENT)
-    wiring = Wiring(
-        ("copy.angle", *PARENT.senses), ("copy.angle", *PARENT.states), ("m1", "c", "d")
-    )
-    # The second is the copy of a copy born with it.
-    child = inherit(parent, wiring, twins={"c": "m2", "d": "c", "m1": "gone"})
-    x = torch.randn(50, 4)
-    before = parent.model().act(x[:, 1:])
-    torch.testing.assert_close(child.act(x), before[:, [0, 1, 1]])
-    assert child.log_std[1] == parent.model().log_std[1]
-
-
 def test_lost_parts_take_their_connections_away():
     parent = trained(PARENT)
     child = inherit(parent, Wiring(("b.angle",), ("b.angle", "age"), ("m2",)))

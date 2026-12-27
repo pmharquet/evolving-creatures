@@ -35,6 +35,10 @@ SIZE = ((0.05, 1.0), (0.03, 0.4), (0.03, 0.4))
 # How large a new block is, next to those of founders. At full size it jammed or weighed down the
 # gait it joined: of 32 children none came near its parent, against 11 with small blocks.
 BUD = 0.4
+# How large a copied limb is, next to the first one. At full size, six copies on a champion that ate
+# 10 times ate 2 to 3 times after one life, and 6.5 times at half size. Giving their muscles the
+# commands of the first ones made it worse: 6.0 times, and 2.2 instead of 3.2 at full size.
+COPY = 0.5
 # Spread of the size of a block from parent to child, all dimensions together. Before any learning,
 # a gait keeps 70% of its distance when a block changes by a quarter, but 15% when it grows by 1.7.
 GROWTH = 0.25
@@ -193,11 +197,10 @@ class Mutator:
         return replace(genome, muscles=(*genome.muscles, muscle))
 
     def copy_limb(self, genome: Genome) -> Genome:
-        """A second copy of a block and of all it carries, on the same block as the first.
+        """A small copy of a block and of all it carries, on the same block as the first.
 
-        Animals repeat their parts this way. Its muscles start with the commands of those they
-        were copied from, so it can move from birth. It is a mirror image of the first, across
-        any of the three middles of the block that holds both, or it grows anywhere else on it.
+        Animals repeat their parts this way. It is a mirror image of the first, across any of the
+        three middles of the block that holds both, or it grows anywhere else on it.
         """
         first = self.pick(genome.blocks[1:])
         names = {first.id: self.name("block")}
@@ -218,12 +221,16 @@ class Mutator:
             parent = names.get(block.parent, block.parent)
             blocks.append(replace(block, id=names[block.id], parent=parent, joint=joint))
             for old in genome.muscles_of(block):
-                new = replace(old, id=self.name("muscle"), block=names[block.id], twin=old.id)
                 side = self.around(180 - old.side, 0) if mirror else old.side
-                muscles.append(replace(new, side=side))
-        return replace(
+                new = replace(old, id=self.name("muscle"), block=names[block.id], side=side)
+                muscles.append(new)
+        grown = replace(
             genome, blocks=(*genome.blocks, *blocks), muscles=(*genome.muscles, *muscles)
         )
+        for name in names.values():
+            block = next(b for b in grown.blocks if b.id == name)
+            grown = _resize(grown, block, (COPY, COPY, COPY))
+        return grown
 
     def add_sense(self, genome: Genome) -> Genome:
         kind, block = self.pick((Eye, Balance, Touch)), self.pick(genome.blocks).id

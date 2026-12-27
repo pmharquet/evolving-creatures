@@ -259,8 +259,7 @@ def live(
     env = world_of(genome, WORLDS, seed, kinds, start_blocks=starts, patient=False)
     config = config or (PPOConfig(gamma=FARSIGHTED) if MEADOW in kinds else PPOConfig())
     if parent:
-        twins = {m.id: m.twin for m in genome.muscles if m.twin}
-        model = inherit(parent, env.wiring, moved, twins)
+        model = inherit(parent, env.wiring, moved)
     else:
         model = blank(env.wiring, config.initial_std).cuda()
         decisions -= find_reflex(env, model)

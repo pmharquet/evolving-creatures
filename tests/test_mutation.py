@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 
 from creatures import BRANCHED, QUADRUPED
+from evolving_creatures import mutation
 from evolving_creatures.anatomy import middle, rest_frames, surface
 from evolving_creatures.body import build_model, check_body
 from evolving_creatures.genome import Genome, InvalidGenome
@@ -68,23 +69,35 @@ def test_a_bud_may_grow_or_shrink_with_its_muscles():
     assert max(volumes) > 3 and min(volumes) < 1
 
 
-def test_a_copied_limb_brings_all_it_carries_as_a_mirror_image_or_elsewhere():
+def test_a_copied_limb_brings_all_it_carries_as_a_mirror_image_or_elsewhere(monkeypatch):
+    monkeypatch.setattr(mutation, "COPY", 1.0)  # easier to compare
     images = 0
     for seed in range(40):
         genome = Mutator("c", np.random.default_rng(seed)).copy_limb(QUADRUPED)
-        assert genome.blocks[: len(QUADRUPED.blocks)] == QUADRUPED.blocks
-        added = genome.muscles[len(QUADRUPED.muscles) :]
-        joins = {m.id: m.block for m in QUADRUPED.muscles}
-        twins = {m.block: joins[m.twin] for m in added}  # copied blocks, and the first ones
-        blocks = {b.id: b for b in genome.blocks}
-        assert twins.keys() == blocks.keys() - {b.id for b in QUADRUPED.blocks}
-        for new, old in twins.items():
-            assert blocks[new].size == blocks[old].size
-            holder = blocks[old].parent
-            assert blocks[new].parent == holder or twins[blocks[new].parent] == holder
-        first = next(new for new in twins if blocks[new].parent not in twins)
-        images += _is_mirror_image(genome, blocks[first].parent, twins)
+        count = len(QUADRUPED.blocks)
+        assert genome.blocks[:count] == QUADRUPED.blocks
+        new = genome.blocks[count:]
+        # Blocks are copied in order, so those of a limb have the sizes of another one.
+        holder, limbs = new[0].parent, []
+        for block in QUADRUPED.blocks:
+            if block.parent == holder:
+                limbs.append([block, *(b for b in QUADRUPED.blocks if b.parent == block.id)])
+        same = [limb for limb in limbs if [b.size for b in limb] == [b.size for b in new]]
+        assert same and all(b.parent == new[0].id for b in new[1:])
+        muscles = [len(QUADRUPED.muscles_of(b)) for b in same[0]]
+        assert [len(genome.muscles_of(b)) for b in new] == muscles
+        images += any(
+            _is_mirror_image(genome, holder, {n.id: o.id for n, o in zip(new, old, strict=True)})
+            for old in same
+        )
     assert 15 < images < 40
+
+
+def test_a_copied_limb_starts_small():
+    genome = Mutator("c", np.random.default_rng(0)).copy_limb(QUADRUPED)
+    new = [b for b in genome.blocks if b not in QUADRUPED.blocks]
+    sizes = {b.size for b in QUADRUPED.blocks}
+    assert all(tuple(round(2 * s, 4) for s in b.size) in sizes for b in new)
 
 
 def _is_mirror_image(genome: Genome, holder: str, twins: dict[str, str]) -> bool:
