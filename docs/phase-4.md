@@ -298,7 +298,7 @@ The pond is now the hill upside down, and food is spread over all of both. After
 | :--- | ---: | ---: | ---: | ---: |
 | c213 | 2.5 | 10.6, 5.6 | 3.0, 8.5 | 2% |
 | c315 | 4.1 | 8.5, 5.6 | 5.2, 6.1 | 1% |
-| c295 | 4.9 | 6.7, 5.4 | 5.5, 5.4 | 9% |
+| c295 | 4.9 | 6.7, 5.4 | 5.3, 5.4 | 9% |
 
 The lead of the body with fewer limbs is gone: it is the slowest in water, at 9 cm/s for 21 to 24. Few
 creatures leave the pond yet, and they do not walk further than before. That is what the next evolution
