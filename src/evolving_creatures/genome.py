@@ -17,7 +17,7 @@ from pathlib import Path
 MAX_BLOCKS = 12
 MAX_MUSCLES = 24
 MAX_EYES = 4
-MAX_MASS = 30.0
+MAX_MASS = 60.0
 
 DENSITY = 200.0  # kg/m3; blocks take more room than the flesh they stand for
 MUSCLE_MASS = 0.0005  # kg per newton

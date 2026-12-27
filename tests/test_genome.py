@@ -47,7 +47,7 @@ def test_every_part_costs_power():
     [
         (dict(blocks=chain(MAX_BLOCKS).blocks + (Block("x", (0.1,) * 3, "b0", Joint(
             (0, 1, 0), (0, 1, 0), (0, 0, 1))),)), "wrong number"),
-        (dict(blocks=(Block("b0", (1.0, 0.4, 0.4)),)), "too heavy"),
+        (dict(blocks=(Block("b0", (2.0, 0.4, 0.4)),)), "too heavy"),
         (dict(blocks=(Block("b0", (0.0, 0.1, 0.1)),)), "no volume"),
         (dict(blocks=chain(2).blocks[::-1]), "root"),
         (dict(blocks=(chain(1).blocks[0], Block("b", (0.1,) * 3, "b0", Joint(
