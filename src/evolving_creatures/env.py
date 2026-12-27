@@ -20,7 +20,6 @@ from .terrain import Terrain
 
 EPISODE_DECISIONS = 3000  # 60 s
 EFFORT = 0.005  # W per newton of activated muscle
-ENERGY_PENALTY = 0.0001  # reward lost per watt, against 1 per m/s
 PATIENCE = 150  # decisions; how long training lets a creature go nowhere
 NUDGE = 0.15  # m; what it must cover in that time to go on
 MAX_SPEED = 30.0  # m/s; faster than this, the physics has broken down
@@ -301,7 +300,9 @@ class World:
         self.energy -= torch.where(broken, 0.0, self.power * DECISION_TIME)
         self.age += 1
 
-        reward = torch.where(broken, 0.0, self.speed - ENERGY_PENALTY * self.power) + self._feed()
+        # Effort already costs the energy that a life runs on. Charging it here as well taught
+        # creatures that eat little to lie still.
+        reward = torch.where(broken, 0.0, self.speed) + self._feed()
         done = broken | (self.energy <= 0) | (self.age >= EPISODE_DECISIONS)
         if not self.patient:
             done |= self._stuck()
