@@ -22,7 +22,10 @@ MAX_MASS = 30.0
 DENSITY = 200.0  # kg/m3; blocks take more room than the flesh they stand for
 MUSCLE_MASS = 0.0005  # kg per newton
 BLOCK_POWER = 0.2  # W
-ENERGY = 500.0  # J per kilogram, at the start of a life
+# J that any creature can store. This is a quarter of a gram of fat: it takes no room and weighs
+# nothing. When it grew with weight, muscles were kept as batteries, up to 23 kg out of 27, and no
+# body had room left for one more limb.
+RESERVE = 10_000.0
 
 Vector = tuple[float, float, float]
 
@@ -147,11 +150,6 @@ class Genome:
     @property
     def mass(self) -> float:
         return sum(part.mass for part in (*self.blocks, *self.muscles))
-
-    @property
-    def energy(self) -> float:
-        """Joules at the start of a life."""
-        return ENERGY * self.mass
 
     @property
     def power(self) -> float:

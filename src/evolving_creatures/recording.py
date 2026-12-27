@@ -33,7 +33,7 @@ from .anatomy import GAP, bones, eye_rays, outward, path, surface
 from .course import BLOCK, CELL, Course
 from .eyes import RAYS
 from .foraging import Foraging
-from .genome import Eye, Genome
+from .genome import RESERVE, Eye, Genome
 
 MAGIC = b"EVOPLAY4"
 FRAME_RATE = 50
@@ -156,7 +156,7 @@ def make_replay(
         "course": place,
         "frame_rate": FRAME_RATE,
         "mass": genome.mass,
-        "energy": genome.energy,
+        "energy": RESERVE,
         "gap": GAP,  # m between a joint and the block it holds
         "bones": [[point(block, start), point(block, end)] for block, start, end in bones(genome)],
         "muscles": [[point(*stop) for stop in path(genome, m)] for m in genome.muscles],
