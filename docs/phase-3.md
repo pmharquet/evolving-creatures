@@ -77,7 +77,9 @@ block cut with all it carries, and a block with other dimensions. All start with
 that bodies are compared, and not what their ancestors learned.
 
 **The evolutions below used other rules.** The parent was the best of four creatures drawn at random,
-the oldest one left, and each generation was scored on 64 courses of its own. In the third evolution,
+the oldest one left, and each generation was scored on 64 courses of its own. Children trained for 3
+million decisions, and those whose muscles had changed lived a second life from a blank brain, 6
+million long, to keep the better one. In the third evolution,
 newcomers had a shelter: for three generations, a wave of 16 only competed with itself.
 
 A child can become a parent as soon as it has joined. A score that beats all living creatures is only
@@ -142,7 +144,7 @@ The phase 1 criterion was measured again, on six seeds and 64 starts of 60 s:
 Distances are medians. A blank brain trains for 6 million decisions, an inherited one for 3.
 
 Inheritance is what makes scores climb, as long as muscles stay the same. Once they change, it is
-no better than starting again, which is why these children live both lives.
+no better than starting again, which is why these children lived both lives.
 
 **A flaw found later**, which every run above had. A brain reads each sense relative to what it
 usually says. A child soon forgot its parent's habits and took its own, from thousands of births at

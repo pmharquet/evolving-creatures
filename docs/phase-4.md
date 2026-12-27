@@ -54,7 +54,7 @@ they had, before any evolution there. c574, for one, ate 0.2 times a life on arr
 
 ### Learning to eat takes long
 
-A child learns for 3 million decisions. c574 only starts heading for food after 20 to 30 million,
+A child learned for 3 million decisions. c574 only starts heading for food after 20 to 30 million,
 and keeps improving until 80 million, the longest try: 94% of its lives then find food, against one
 in five before. Its meals hold with physics five times finer. Bodies are not what stops them: with
 no food around, c574 learned to cover 12 m to its left.
@@ -150,6 +150,31 @@ meadows, which halves the error for hardly more time.
 **Ways of living were lost on the way.** The founder c0 has no eye. It scores 1.0, and finds 69% of
 its meals in the pond, against 17% for c548. Its family still had 21 births in the second generation,
 one in the fourth, and none after: it was beaten by creatures that live otherwise.
+
+### Creatures were judged before they had learned
+
+Nearly all of this progress was learning, handed down from parent to child, not better bodies. The
+champion ends a line of 24 creatures, or some 72 million decisions, which is
+[what it takes to learn to eat](#learning-to-eat-takes-long). A single life was 3 million, too short to
+gain more than the error of a score. Meals of eight creatures of eight families, which go on
+learning with the same body:
+
+| Creature | Before | After 3 million | After 12 million | After 24 million |
+| :--- | ---: | ---: | ---: | ---: |
+| c124, line of c548 | 3.04 | 3.21 | **3.38** | 3.33 |
+| c101 | 1.18 | 1.11 | 1.37 | **2.42** |
+| c0 | 1.12 | 0.99 | **1.70** | 0.96 |
+| c2 | 0.61 | 0.61 | 0.76 | **0.85** |
+| c117 | 0.40 | 0.38 | 0.45 | **0.51** |
+| c6 | 0.29 | 0.33 | 0.43 | **0.89** |
+| c8 | **0.16** | 0.14 | 0.09 | 0.05 |
+| c10 | **0.11** | 0.09 | 0.08 | 0.02 |
+
+A life is now 12 million decisions. Six of eight then do better, and those that hardly eat still do not
+learn to. Learning stays uneven: c0 lost in its second half what it had gained in the first.
+
+It takes no more time overall, because children whose muscles changed no longer live a second life from
+a blank brain: in the meadow it was the better one for 16 of 205, and never above 0.3 meals.
 
 ### Why creatures stop
 

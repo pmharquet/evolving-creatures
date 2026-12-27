@@ -2,10 +2,9 @@
 
 uv run python bench/inheritance.py runs/flat --children 32
 
-Children whose muscles changed lived both lives, so the archive already has the answer. Among the
-others, some are reared again from scratch, for as long as a founder, in the scenery and on the
-starts where they were scored. The two groups are told apart since their scores have little in
-common, which made the median of a mixed sample mostly a matter of luck.
+Some children are reared again from scratch, for as long, in the scenery and on the starts where
+they were scored. Those whose muscles changed are told apart, since the scores of the two groups
+have little in common, which made the median of a mixed sample mostly a matter of luck.
 """
 
 import argparse
@@ -33,27 +32,33 @@ def reach(genome: Genome, decisions: int, seed: int, kinds: tuple[str, ...]) -> 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path)
-    parser.add_argument("--children", type=int, default=32)
+    parser.add_argument("--children", type=int, default=32, help="in each of the two groups")
     args = parser.parse_args()
 
     with Archive(args.folder) as archive:
         settings = archive.get("settings")
-        born = [c for c in archive.creatures("generation > 0") if None not in c.details["lives"]]
-    lives = [c.details["lives"] for c in born]
-    both = [pair for pair in lives if len(pair) == 2]
-    same = [c for c, life in zip(born, lives, strict=True) if len(life) == 1]
-    size = min(args.children, len(same))
-    chosen = np.random.default_rng(0).choice(len(same), size=size, replace=False)
+        kinds = tuple(settings["ground"])
+        muscles = {c.id: {m.id for m in c.genome.muscles} for c in archive.creatures()}
+        born = [c for c in archive.creatures("generation > 0") if c.score is not None]
+    groups = {"muscles changed": [], "same muscles": []}
+    for c in born:
+        same = muscles[c.id] == muscles[c.genome.parent]
+        groups["same muscles" if same else "muscles changed"].append(c)
+    rng = np.random.default_rng(0)
     with ProcessPoolExecutor(settings["together"], get_context("spawn")) as pool:
-        waiting = [
-            pool.submit(
-                reach, c.genome, settings["blank_life"], c.number, tuple(settings["ground"])
-            )
-            for c in (same[i] for i in chosen)
-        ]
-        again = [life.result() for life in waiting]
-    pairs = [(same[i].details["lives"][0], blank) for i, blank in zip(chosen, again, strict=True)]
-    print(json.dumps({"muscles changed": compare(both), "same muscles": compare(pairs)}))
+        waiting = {}
+        for name, children in groups.items():
+            size = min(args.children, len(children))
+            chosen = [children[i] for i in rng.choice(len(children), size=size, replace=False)]
+            waiting[name] = [
+                (c.score, pool.submit(reach, c.genome, settings["life"], c.number, kinds))
+                for c in chosen
+            ]
+        pairs = {
+            name: [(score, life.result()) for score, life in lives]
+            for name, lives in waiting.items()
+        }
+    print(json.dumps({name: compare(lives) for name, lives in pairs.items()}))
 
 
 def compare(pairs: list) -> dict:

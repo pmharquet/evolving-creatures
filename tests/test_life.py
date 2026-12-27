@@ -13,18 +13,17 @@ from evolving_creatures.training import Score
 @pytest.mark.parametrize(
     ("reached", "kept"),
     [
-        ({"inherited": 2.0, "blank": 1.0}, "inherited"),
-        ({"inherited": 0.0, "blank": 3.0}, "blank"),
-        ({"moved": 2.0, "inherited": 1.0, "blank": 0.0}, "moved"),
-        ({"moved": 0.0, "inherited": 1.0, "blank": 0.0}, "inherited"),
+        ({"inherited": 2.0}, "inherited"),
+        ({"moved": 2.0, "inherited": 1.0}, "moved"),
+        ({"moved": 0.0, "inherited": 1.0}, "inherited"),
     ],
 )
 def test_the_better_life_is_kept(tmp_path, monkeypatch, reached, kept):
     saved = []
 
     def live(genome, decisions, seed, parent, kinds, moved):
-        name = "moved" if moved else "inherited" if parent else "blank"
-        assert decisions == {"moved": 20, "inherited": 20, "blank": 50}[name]
+        assert parent and decisions == 20
+        name = "moved" if moved else "inherited"
         return SimpleNamespace(name=name, save=lambda path: saved.append(name))
 
     def evaluate(genome, brain, record, kinds):
@@ -36,7 +35,7 @@ def test_the_better_life_is_kept(tmp_path, monkeypatch, reached, kept):
     monkeypatch.setattr(life, "live", live)
     monkeypatch.setattr(life, "evaluate", evaluate)
     monkeypatch.setattr(life.Brain, "load", lambda path: "the parent's brain")
-    order = life.Order(SIMPLE, tmp_path / "b", Path("p"), 20, 0, afresh=50)
+    order = life.Order(SIMPLE, tmp_path / "b", Path("p"), 20, 0)
     outcome = life.rear(replace(order, moved="moved" in reached))
     assert outcome.score == max(reached.values()) and saved == [kept]
     assert outcome.details["lives"] == list(reached.values())
