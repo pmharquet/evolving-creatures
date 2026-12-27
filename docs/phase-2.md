@@ -88,7 +88,14 @@ than a moment.
 
 ## What it shows
 
-- Gray tiles of 50 cm, white sky, sharp shadows of bones and muscles only.
+![A whole meadow, cut where its walls stand](cut.jpg)
+
+- A lawn mown in squares of 50 cm, to judge distances by eye. Blades are thinner far away, and lie
+  down where a block presses on them. They are only drawn: no creature feels them.
+- The ground stops where creatures are stopped, at the walls of a meadow or of a corridor, and shows
+  its earth there. A replay recorded without a course has no edge.
+- Ponds and pools, bluer where they are deep. Food is a ripe fruit as large as what creatures touch;
+  under water, a stalk holds it. It disappears once eaten.
 - Pale see-through blocks with fine edges, blue bones inside.
 - Muscles that hug the bones, each in one curved piece: a red belly that thins out into a pale
   tendon at both ends. When a muscle pulls, its belly brightens; as it gets shorter, it gets
@@ -99,6 +106,20 @@ than a moment.
 - On demand, a black dot at the center of mass and a ring on the ground right below it.
 - Score, weight, distance, speed over the last second, energy left, parts of the body. Dots show
   how hard each muscle pulls.
+
+Light, ground, water, food and creatures share one shader, `look.wesl`. A frame takes 10 to 15% longer
+than with the gray tiles it replaced.
+
+## Sources
+
+- The look comes from the greenhouse of the author's portfolio, without its buildings.
+- Even spread of the blades: Martin Roberts, [The Unreasonable Effectiveness of Quasirandom
+  Sequences](https://extremelearning.com.au/unreasonable-effectiveness-of-quasirandom-sequences/),
+  2018.
+- Random numbers of the shader: Mark Jarzynski and Marc Olano, [Hash Functions for GPU
+  Rendering](https://jcgt.org/published/0009/03/02/), JCGT 9(3), 2020.
+- Filmic curve: Krzysztof Narkowicz, [ACES Filmic Tone Mapping
+  Curve](https://knarkowicz.wordpress.com/2016/01/06/aces-filmic-tone-mapping-curve/), 2016.
 
 ## Left for later phases
 

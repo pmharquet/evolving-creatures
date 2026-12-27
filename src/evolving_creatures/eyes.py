@@ -26,18 +26,18 @@ class GroundRays:
         cell: float,
         corner: tuple[float, float],
         water: torch.Tensor | None = None,
-        wall: float = 1e6,
+        walls: tuple[float, float] = (1e6, 1e6),
     ):
         """`corner` is the (x, y) of the first cell, `water` the level, laid out like heights.
 
-        Two walls stand at y = -wall and y = wall.
+        Walls stand on both sides, at these distances along x and along y.
         """
         wp.init()
         if water is None:
             water = torch.full_like(heights, -1e6)
         self.heights = wp.from_torch(heights.contiguous())
         self.water = wp.from_torch(water.contiguous())
-        self.cell, self.corner, self.wall = cell, wp.vec2(*corner), wall
+        self.cell, self.corner, self.walls = cell, wp.vec2(*corner), wp.vec2(*walls)
 
     def cast(
         self, origin: torch.Tensor, direction: torch.Tensor, lane: torch.Tensor | None = None
@@ -58,7 +58,7 @@ class GroundRays:
                 self.water,
                 self.cell,
                 self.corner,
-                self.wall,
+                self.walls,
                 wp.from_torch(lane),
                 wp.from_torch(origin.contiguous(), dtype=wp.vec3),
                 wp.from_torch(direction.contiguous(), dtype=wp.vec3),
@@ -120,7 +120,7 @@ def _cast(
     water: wp.array3d(dtype=float),
     cell: float,
     corner: wp.vec2,
-    wall: float,
+    walls: wp.vec2,
     lanes: wp.array(dtype=int),
     origins: wp.array2d(dtype=wp.vec3),
     directions: wp.array2d(dtype=wp.vec3),
@@ -131,10 +131,10 @@ def _cast(
     lane = lanes[world]
     origin, direction = origins[world, ray], directions[world, ray]
     reach, step = RANGE, RANGE / float(SAMPLES - 1)
-    if wp.abs(direction[1]) > 1e-6:
-        reach = wp.min(
-            reach, wp.max((wp.sign(direction[1]) * wall - origin[1]) / direction[1], 0.0)
-        )
+    for axis in range(2):
+        if wp.abs(direction[axis]) > 1e-6:
+            wall = wp.sign(direction[axis]) * walls[axis]
+            reach = wp.min(reach, wp.max((wall - origin[axis]) / direction[axis], 0.0))
     # Warp only lets a loop change variables declared with an explicit type.
     found, on_water = wp.float32(reach), wp.float32(0.0)
     before, dived = wp.float32(0.0), wp.bool(False)

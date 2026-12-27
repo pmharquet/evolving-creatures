@@ -28,6 +28,7 @@ How UI text and docs read. Write the English source.
 - Keep bodies to blocks, bones, muscles and three senses (eye, balance, touch); any other kind of part needs the user's agreement first. Why: organs piled up until the user no longer saw their project in it. (#6)
 - Evolve in one scenery per run, without islands or species quotas; change the scenery to get other animals. Why: the user wants an environment and rules, then to see what comes out. (#6)
 - Look at a render next to the reference picture before showing it, from afar and up close: pale blocks, blue bones, red muscles along the bones, each part in one piece. Why: the user found earlier renders careless and parts placed at random. (#6)
+- Draw in the viewer only what the simulation holds, its ground, water, food and creatures, under a sky; no building or human object. Why: the user keeps those for their portfolio. (#19)
 - Let the viewer find what to show in the run itself, never prepare a selection for it. Why: the user wants to follow an evolution live, without anyone redefining what is on screen. (#7)
 
 ## Simulation and measurements
@@ -41,6 +42,7 @@ How UI text and docs read. Write the English source.
 - Replay any new gait with `replay` at a 1 ms step before trusting it. Why: creatures exploit physics flaws, and training runs a coarse 5 ms step. (#2)
 - Give every new ground rolling resistance, as `GROUND` does. Why: without it, a straight body pushed once rolls 60 m for free. (#2)
 - Get contacts with relief from `ReliefContacts`, never from MuJoCo Warp's heightfield. Why: its contacts are tilted even on level ground, and a gait lost two thirds of its speed there. (#6)
+- End a ground level, on invisible walls, never by raising it. Why: the user wants maps cut clean at their edges. (#18)
 - Compare any new ground, once level, with the plane: same contacts, same distance. Why: that is how the tilted contacts were found. (#6)
 - Keep `cone="elliptic"` in every physics model. Why: MuJoCo's default pyramid makes friction uneven by direction, and the first gait lived off that flaw. (#5)
 - House every organ that has a volume inside a segment (`housing.py`), and let evolution decide whether organs share one; only skin and fins stay outside. Why: the user wants organs in the body, not stuck on it. (#5)

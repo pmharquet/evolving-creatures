@@ -1,8 +1,8 @@
-"""A round meadow to live in: a plain, a hill and a pond, each with as much food as the others.
+"""A meadow to live in: a plain, a hill and a pond, each with as much food as the others.
 
 Nothing says where to go. Food is far apart on the plain, close together on top of the hill and in
 the pond: each place asks for something else, and pays differently. Heights are in meters, and
-creatures are born in the middle, at x = y = 0.
+creatures are born in the middle, at x = y = 0. It is cut off square, and walls stand all around.
 """
 
 import numpy as np
@@ -10,8 +10,7 @@ import numpy as np
 from .course import CELL, DRY, Course
 
 MEADOW = "meadow"  # its name among the kinds of ground
-RADIUS = 8.0  # m, up to a steep rim that nothing needs to climb
-RIM = 1.0  # m, how high
+EDGE = 8.0  # m from the middle to each wall
 AWAY = 4.5  # m from the middle to the top of the hill, and to the deepest of the pond
 APART = 105.0  # degrees between both, at least
 FOOT, TOP = 3.4, 1.0  # m; radius of the hill, and of its flat top
@@ -23,7 +22,7 @@ FOOD_RADIUS = 0.1  # m
 SPARSE, DENSE = 1.0, 0.35  # m between two pieces, on the plain and elsewhere
 CRADLE = 0.8  # m around the birth place without food
 
-SIDE = 2 * round((RADIUS + RIM) / CELL) + 1
+SIDE = 2 * round(EDGE / CELL) + 1
 AXIS = (np.arange(SIDE) - SIDE // 2) * CELL
 
 
@@ -39,15 +38,14 @@ def make_meadow(seed: int) -> Course:
     x, y = np.meshgrid(AXIS, AXIS)
     rise = slope * (FOOT - np.hypot(x - hill[0], y - hill[1]).clip(TOP, FOOT))
     bank = POND - np.hypot(x - pond[0], y - pond[1])
-    rim = (2 * (np.hypot(x, y) - RADIUS)).clip(0, RIM)
-    heights = (rise + rim - bank.clip(0, depth)).astype(np.float32)
+    heights = (rise - bank.clip(0, depth)).astype(np.float32)
     water = np.where(bank > 0, -0.03, DRY).astype(np.float32)
 
     def on_the_plain(p):
         far = np.hypot(*(p - hill)) > FOOT and np.hypot(*(p - pond)) > POND + FOOD_RADIUS
         return far and np.hypot(*p) > CRADLE
 
-    plain = _scatter(rng, np.zeros(2), RADIUS - 0.4, SPARSE, on_the_plain)
+    plain = _scatter(rng, np.zeros(2), EDGE - 0.4, SPARSE, on_the_plain)
     top, middle = (_scatter(rng, center, TOP - 0.1, DENSE) for center in (hill, pond))
     food = np.concatenate(
         [
@@ -64,7 +62,7 @@ def make_meadow(seed: int) -> Course:
         water,
         np.ones(1, np.float32),
         corner=(float(AXIS[0]), float(AXIS[0])),
-        walls=None,
+        walls=(2 * EDGE, 2 * EDGE),
         food=food,
     )
 
