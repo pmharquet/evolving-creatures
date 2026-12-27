@@ -42,6 +42,7 @@ How UI text and docs read. Write the English source.
 - Replay any new gait with `replay` at a 1 ms step before trusting it. Why: creatures exploit physics flaws, and training runs a coarse 5 ms step. (#2)
 - Give every new ground rolling resistance, as `GROUND` does. Why: without it, a straight body pushed once rolls 60 m for free. (#2)
 - Get contacts with relief from `ReliefContacts`, never from MuJoCo Warp's heightfield. Why: its contacts are tilted even on level ground, and a gait lost two thirds of its speed there. (#6)
+- Check on whole lives that creatures leave every place of a ground, and that no place feeds a whole life. Why: over 1,500 lives none left the pond, with banks at 45 degrees and all its food within 2 m, and the user saw it first. (#24)
 - End a ground level, on invisible walls, never by raising it. Why: the user wants maps cut clean at their edges. (#18)
 - Compare any new ground, once level, with the plane: same contacts, same distance. Why: that is how the tilted contacts were found. (#6)
 - Keep `cone="elliptic"` in every physics model. Why: MuJoCo's default pyramid makes friction uneven by direction, and the first gait lived off that flaw. (#5)
