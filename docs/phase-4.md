@@ -36,8 +36,11 @@ the number of meals in 60 s. Three places hold 12 pieces of food each:
 | Place | Food | What it asks for |
 | :--- | :--- | :--- |
 | Plain | at least 1 m apart | walking far |
-| Hill, 10 to 25 degrees | close together on the top | climbing |
-| Pond, 0.3 to 1 m deep | close together, halfway down | going under water |
+| Hill, 10 to 25 degrees | at least 1 m apart | climbing |
+| Pond, 0.4 to 1.1 m deep, banks as gentle as the hill | at least 1 m apart, at any height | crossing water, or swimming |
+
+Food was packed at the top of the hill and in the middle of a steeper pond until the
+[pond proved to be a trap](#a-pond-nobody-left). The sections in between tell of that first meadow.
 
 Creatures are born in the middle, half full, facing anywhere. Any block that touches food eats it.
 A meal gives 1,000 J to all, so it lasts longer in a light body. Eyes tell on which side the food
@@ -276,6 +279,30 @@ four-limbed creatures to rank high had reached it. A body of 16 takes 8% more ti
 Exploration noise grows from life to life, up to 34 where a command of 3 already saturates a muscle. It
 looked like a flaw, but commands grow with it: with less noise, the same four-limbed child stays at
 0.4 meals instead of 5.5.
+
+## A pond nobody left
+
+The best creatures seemed to throw themselves into the pond and to crawl at its bottom. They did: over
+256 lives of six creatures of the third evolution (`runs/pre-4`, with the changes above), 18 to 53%
+went into the pond, and not one came out. It paid all the same: the champion ate 11.5 times in these
+lives, and 9.8 in the others. Two causes, both in the meadow:
+
+- **The banks were at 45 degrees**, on ground where anything slides from there on. Without water, still
+  no life left the pond. With gentle banks and no water, 15% did.
+- **It held a life's worth of food in 2 m.** With gentle banks and two lives to learn them, creatures
+  crossed the water three to nine times faster, and stayed: the next piece was always in the pond.
+
+The pond is now the hill upside down, and food is spread over all of both. After two lives there:
+
+| Creature | Limbs | Meals, before and now | Meals of lives in the pond, and out of it | Leave the pond |
+| :--- | ---: | ---: | ---: | ---: |
+| c213 | 2.5 | 10.6, 5.6 | 3.0, 8.5 | 2% |
+| c315 | 4.1 | 8.5, 5.6 | 5.2, 6.1 | 1% |
+| c295 | 4.9 | 6.7, 5.4 | 5.5, 5.4 | 9% |
+
+The lead of the body with fewer limbs is gone: it is the slowest in water, at 9 cm/s for 21 to 24. Few
+creatures leave the pond yet, and they do not walk further than before. That is what the next evolution
+starts from.
 
 ## Senses
 
