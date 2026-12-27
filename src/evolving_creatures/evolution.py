@@ -182,11 +182,11 @@ class Evolution:
         return found
 
     def make_room(self) -> None:
-        """Retire those that stand the least apart from better ones."""
+        """Retire those that bring the least that better ones do not."""
         living = self.archive.population()
         crowd = max(0, len(living) - self.settings.population)
-        apart = standings(living)
-        last = sorted(range(len(living)), key=apart.__getitem__)[:crowd]
+        worth = standings(living)
+        last = sorted(range(len(living)), key=worth.__getitem__)[:crowd]
         self.archive.retire([living[k].number for k in last])
 
     def welcome(self, number: int, order: Order, mutations: list[str], outcome: Outcome) -> None:
@@ -228,26 +228,28 @@ def is_newcomer(number: int, generation: int, settings: Settings) -> bool:
 
 
 def standings(living: list[Creature]) -> list[float]:
-    """How far each creature stands from the better ones that live most like it.
+    """What each creature brings that better ones do not: its score, times how far it stands from
+    the better ones that live most like it.
 
-    One with a better twin is worth nothing, however good it is, and one that lives like no other
-    is worth a lot, however clumsy: it only has to do better than those that try the same. The best
-    of all has no rival. This is the dominated novelty of Bahlous-Boldi, Faldor and others, 2025,
-    https://arxiv.org/abs/2502.00593.
+    One with a better twin is worth nothing, however good it is, and a clumsy one that lives like
+    no other is worth something: it only has to do better than those that try the same. The best of
+    all has no rival. How far they stand is the dominated novelty of Bahlous-Boldi, Faldor and
+    others, 2025, https://arxiv.org/abs/2502.00593. Alone, it made parents of creatures that eat
+    nothing, since nobody else moved like them.
     """
-    apart = []
+    worth = []
     for creature in living:
         # Between equals, the younger wins: lineages must renew.
         better = (c for c in living if (c.score, c.number) > (creature.score, creature.number))
         gaps = sorted(gap(creature.details["way"], c.details["way"]) for c in better)[:ALIKE]
-        apart.append(statistics.mean(gaps) if gaps else math.inf)
-    return apart
+        worth.append(max(creature.score, 0) * statistics.mean(gaps) if gaps else math.inf)
+    return worth
 
 
 def choose_parent(living: list[Creature], rng: np.random.Generator) -> Creature:
-    """Any of the half that stands the furthest apart."""
-    apart = standings(living)
-    ranked = sorted(range(len(living)), key=lambda k: -apart[k])
+    """Any of the half that brings the most."""
+    worth = standings(living)
+    ranked = sorted(range(len(living)), key=lambda k: -worth[k])
     return living[ranked[rng.integers((len(living) + 1) // 2)]]
 
 
