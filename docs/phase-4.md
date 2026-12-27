@@ -259,9 +259,18 @@ fine tuning had done nearly everything.
 - **A new limb first costs meals.** A full copy of one of its limbs brings c421 down to nearly nothing
   at birth, then to 4.1, 4.7 and 5.5 meals after each of three lives. Judged against bodies that have
   practiced for fifteen, it would soon be gone.
+- **It costs less when it starts small.** Six limbs copied onto champion c48, which eats 9.95 times, after
+  one life each:
 
-So bodies may now weigh 60 kg, all have the same reserve, limbs can be copied, and creatures are judged
-against those with as many limbs.
+| How the copy starts | Mean meals | From the worst to the best |
+| :--- | ---: | ---: |
+| Full size, with the commands of the first limb | 2.2 | 0.1 to 4.8 |
+| Full size, muscles relaxed | 3.2 | 0.0 to 6.8 |
+| Half size, with the commands of the first limb | 6.0 | 1.8 to 9.2 |
+| **Half size, muscles relaxed** | **6.5** | 2.5 to 9.2 |
+
+So bodies may now weigh 60 kg, all have the same reserve, limbs can be copied at half size, and creatures
+are judged against those with as many limbs.
 
 Exploration noise grows from life to life, up to 34 where a command of 3 already saturates a muscle. It
 looked like a flaw, but commands grow with it: with less noise, the same four-limbed child stays at

@@ -51,8 +51,8 @@ starts at 40% of the dimensions founders get, and sizes vary more from parent to
 
 **A limb can also be copied whole**, or lost whole: a block, all it carries, and the muscles that move
 them. The copy is a mirror image across one of the three middles of the block that holds both, or grows
-anywhere else on it. Its muscles start with the commands of those they were copied from. This allows
-pairs of limbs without asking for any: a copy that does not help is dropped. It came with
+anywhere else on it. It starts at half the size of the first. This allows pairs of limbs without asking
+for any: a copy that does not help is dropped. It came with
 [one body, polished over and over](phase-4.md#one-body-polished-over-and-over).
 
 ## How a generation works
