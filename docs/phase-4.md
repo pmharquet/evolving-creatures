@@ -205,6 +205,37 @@ Training ends a life that gets nowhere for 3 s, so creatures never practice gett
 try for 10 s, or for a whole life, changed nothing: 2.9 meals either way after 6 million decisions, and
 as many trapped, with one training each. This is left for evolution to solve, with bodies that turn over or do not tip.
 
+## A second evolution, with several ways of living
+
+Same meadow, with the three changes above and creatures that
+[compete with those that live like them](phase-3.md#how-a-generation-works). It starts from 32 creatures
+of the runs before, which descend from six of the first sixteen walkers.
+
+| Generation | Median meals | Best | Children that beat their parent | First families alive |
+| ---: | ---: | ---: | ---: | ---: |
+| 0 | 0.76 | 3.52 | 16 of 32 | 6 |
+| 1 | 1.80 | 4.37 | 30 of 64 | 5 |
+| 2 | 3.41 | 5.70 | 32 of 64 | 5 |
+
+Two generations were enough to pass the first evolution, and one family no longer takes everything.
+Three ways of living are left, with a leader each:
+
+![A nine-block jumper, a blind worm and a small upright hopper](ways.jpg)
+
+| Leader | Body | Meals | Found on the plain, hill, pond | Alike |
+| :--- | :--- | ---: | ---: | ---: |
+| c183 | 9 blocks, 1 eye, 28 kg | 5.70 | 45%, 27%, 29% | 55 |
+| c174 | 8 blocks, no eye, 27 kg | 3.25 | 18%, 0%, 82% | 6 |
+| c177 | 7 blocks, 2 eyes, 11 kg | 1.93 | 93%, 7%, 0% | 3 |
+
+The first eats everywhere, the second hops into the pond blind, the third stays upright and out of
+the water. Leaders of these three ways one generation earlier keep their score elsewhere: 4.27, 2.65 and
+1.77 meals in 256 other meadows, for 4.37, 2.66 and 1.68. With physics five times finer, they keep 88
+to 98% of it.
+
+The first way still holds 55 places of 64. The two others only had a few births each, and
+gained ground with them.
+
 ## Senses
 
 | Sense | What it tells | On screen |
