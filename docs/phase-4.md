@@ -176,6 +176,22 @@ learn to. Learning stays uneven: c0 lost in its second half what it had gained i
 It takes no more time overall, because children whose muscles changed no longer live a second life from
 a blank brain: in the meadow it was the better one for 16 of 205, and never above 0.3 meals.
 
+### Paying for effort taught small eaters to lie still
+
+Training used to take off a little for each watt spent, 0.0001 for 1 m/s. The founder c0 lost 36 points
+a life that way, for some 84 from its meals and the way to them; one that ate a third as much lost more
+than it won. Of 32 creatures that lived 12 million decisions, two of its family of blind pond eaters
+went still. The same births again, with the same seeds:
+
+| Creature | Before | Paying for effort | Not paying |
+| :--- | ---: | ---: | ---: |
+| c0 | 1.12 | 0.00 | **1.34** |
+| c17 | 0.81 | 0.39 | **1.42** |
+
+Over three creatures of this family and two other seeds, the mean is 1.93 meals without the penalty, and
+1.48 with it. Three creatures of other families did not change, nor did two in the corridor. The penalty
+is gone: effort still drains the energy that a life runs on.
+
 ### Why creatures stop
 
 With c548, 58% of lives end with 25 s spent on the spot. It eats 3.9 times in the others, and 2.2 in
