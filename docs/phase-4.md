@@ -20,8 +20,8 @@ third block, since few creatures leave the first:
 | `steps` | 2 cm | 20 cm |
 | `pool` | 3 m wide, 15 cm deep | 7.5 m wide, 1 m deep |
 
-Every training world runs its own course. A creature is scored on 64 courses it has never seen,
-the same ones for its whole generation.
+Every training world runs its own course. A creature is scored on 256 courses it has never seen,
+the same ones for all generations.
 
 **Water** is not a fluid simulation: each piece of a block gets buoyancy and drag. Flesh weighs as
 much as the water it displaces, so a body neither floats nor sinks. Nothing is a fin: a flat block
@@ -49,8 +49,8 @@ nearest food; the score does not.
 The champion of the second evolution of [phase 3](phase-3.md), after learning in the meadow. Green
 rays end on food.
 
-**No evolution has run in the meadow yet.** What follows comes from two champions of the corridor,
-c574 and c577, which learned there from the brain they had. Before that, c574 ate 0.2 times a life.
+The next three sections come from champions of the corridor that learned in the meadow from the brain
+they had, before any evolution there. c574, for one, ate 0.2 times a life on arrival.
 
 ### Learning to eat takes long
 
@@ -120,10 +120,49 @@ Mean number of meals over 256 lives, one number for each training:
 
 The corridor pays at every step, so learning looks 2 s ahead there. In the meadow, creatures trained
 that way stop for good halfway through their life: 73 to 97% no longer move at the end, against 26 to
-71% when learning looks 7 s ahead. Why so many still stop is not known.
+71% when learning looks 7 s ahead. [Why so many still stop](#why-creatures-stop) was found later.
 
 **Tried and removed: food in front first.** In training, newborns first faced the nearest food, then
 looked further away from it as more of them ate. Scores were alike for c574, and lower for c577.
+
+## A first evolution in the meadow
+
+Eleven generations of 64, from the sixteen walkers above, with the rules of
+[phase 3](phase-3.md#how-a-generation-works) before creatures competed with those that live like them:
+
+| Generation | Median meals | Best | Families alive among births |
+| ---: | ---: | ---: | ---: |
+| 0 | 0.12 | 1.41 | 16 |
+| 2 | 0.56 | 1.23 | 3 |
+| 4 | 0.85 | 1.20 | 3 |
+| 6 | 1.61 | 2.12 | 1 |
+| 8 | 2.89 | 3.62 | 1 |
+| 10 | 2.34 | 3.17 | 1 |
+
+Creatures learned to live there: a median of 0.12 meals became 2.34 or more. But one family of nine
+blocks took everything in six generations, and progress stopped at the eighth.
+
+**Each generation had meadows of its own, which hid it.** Champion c548 scores 3.55, 2.44, 2.47 and
+2.98 in the meadows of four generations: the peak of the eighth was mostly easier ground. On 64 lives,
+a score is also 0.35 meals off, more than most children gain. All generations now share the same 256
+meadows, which halves the error for hardly more time.
+
+**Ways of living were lost on the way.** The founder c0 has no eye. It scores 1.0, and finds 69% of
+its meals in the pond, against 17% for c548. Its family still had 21 births in the second generation,
+one in the fourth, and none after: it was beaten by creatures that live otherwise.
+
+### Why creatures stop
+
+With c548, 58% of lives end with 25 s spent on the spot. It eats 3.9 times in the others, and 2.2 in
+these. Over 256 lives:
+
+- **In the pond, 25%**: all lie on their back, and cannot turn over.
+- **Against a wall, 19%**: upright, and still pushing, though its eye can see the wall.
+- **Elsewhere, 15%**: out of energy.
+
+Training ends a life that gets nowhere for 3 s, so creatures never practice getting out. Letting them
+try for 10 s, or for a whole life, changed nothing: 2.9 meals either way after 6 million decisions, and
+as many trapped, with one training each. This is left for evolution to solve, with bodies that turn over or do not tip.
 
 ## Senses
 
