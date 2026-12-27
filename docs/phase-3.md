@@ -287,8 +287,14 @@ ones, as `Mutator.add_large_block` still does for founders.
 
 What this phase takes from published work:
 
-- Evolution of bodies, with learning during life, selection by tournaments of four, and the oldest
-  that retires: Gupta, Savarese, Ganguli and Fei-Fei, *Embodied intelligence via learning and
+- Creatures that only compete with better ones that live like them: Bahlous-Boldi, Faldor, Grillotti,
+  Janmohamed, Coiffard, Spector and Cully, *Dominated novelty search: rethinking local competition in
+  quality-diversity*, 2025, [arXiv:2502.00593](https://arxiv.org/abs/2502.00593). Judging a creature
+  against its neighbors in the space of behaviors comes from Lehman and Stanley, *Evolving a diversity
+  of virtual creatures through novelty search and local competition*, 2011,
+  [doi:10.1145/2001576.2001606](https://doi.org/10.1145/2001576.2001606).
+- Evolution of bodies, with learning during life; in the runs above, also selection by tournaments of
+  four, and the oldest that retires: Gupta, Savarese, Ganguli and Fei-Fei, *Embodied intelligence via learning and
   evolution*, 2021, [arXiv:2102.02202](https://arxiv.org/abs/2102.02202). Retiring by age comes from
   Real, Aggarwal, Huang and Le, *Regularized evolution for image classifier architecture search*,
   2018, [arXiv:1802.01548](https://arxiv.org/abs/1802.01548).
