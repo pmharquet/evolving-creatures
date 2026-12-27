@@ -3,8 +3,7 @@
 uv run python bench/doubling.py runs/flat
 
 Selection keeps lucky scores, so the brains of generation 0 and of the living population are
-scored again on new starts. Newcomers still in the shelter are counted apart. The best three also
-run with physics five times finer.
+scored again on new starts. The best three also run with physics five times finer.
 """
 
 import argparse
@@ -19,12 +18,11 @@ import warp as wp
 from evolving_creatures.archive import Archive
 from evolving_creatures.body import PHYSICS_STEP
 from evolving_creatures.brain import Brain
-from evolving_creatures.evolution import Settings, groups
 from evolving_creatures.genome import Genome
 from evolving_creatures.life import FINE_DECISIONS, FINE_STEP
 from evolving_creatures.training import EVALUATION_SEED, evaluate
 
-NEW_STARTS = EVALUATION_SEED + 9999  # no generation ever gets there
+NEW_STARTS = EVALUATION_SEED + 9999
 
 
 def again(genome: Genome, brain: Path, kinds: tuple[str, ...]) -> float:
@@ -47,16 +45,9 @@ def main() -> None:
     args = parser.parse_args()
 
     with Archive(args.folder) as archive:
-        # Runs made before the shelter do not mention it.
-        settings, living = (
-            Settings(**{"newcomers": 0} | archive.get("settings")),
-            archive.population(),
-        )
-        now, shelter = groups(living, max(c.genome.generation for c in living), settings)
+        now = archive.population()
         compared = {"start": archive.creatures("generation = 0"), "now": now}
-        if shelter:
-            compared["shelter"] = shelter
-        kinds = tuple(settings.ground)
+        kinds = tuple(archive.get("settings")["ground"])
         brains = {c.id: archive.brain_path(c.id) for group in compared.values() for c in group}
     best = sorted(now, key=lambda c: -c.score)[:3]
     with ProcessPoolExecutor(args.together, get_context("spawn")) as pool:

@@ -4,13 +4,14 @@ uv run python -m evolving_creatures.evolution runs/hills --ground rough up down
 
 Interrupt it at any time and run the same command again: it resumes where it stopped.
 
-A new kind of body is always worse at first than one refined for generations. So one birth in four
-belongs to a wave of newcomers, which compete only with each other for three generations. Then they
-leave this shelter, and a new wave starts.
+Creatures only compete with those that live like them, see `standings`: a clumsy climber does not
+have to eat as much as those who walk well on the plain. Nothing says how many ways of living there
+should be, nor which ones.
 """
 
 import argparse
 import json
+import math
 import statistics
 import time
 from collections import Counter
@@ -32,8 +33,9 @@ from .genome import Genome
 from .life import Order, Outcome, film, rear
 from .meadow import MEADOW
 from .mutation import founder, mutate, overhaul
+from .ways import gap
 
-TOURNAMENT = 4
+ALIKE = 3  # better creatures, those that live most like it, that each one is judged against
 
 Teacher = tuple[Genome, Path]  # the creature that hands down its brain, and where this brain is
 
@@ -41,9 +43,8 @@ Teacher = tuple[Genome, Path]  # the creature that hands down its brain, and whe
 @dataclass(frozen=True)
 class Settings:
     seed: int = 0
-    population: int = 64  # births in each generation, and living creatures out of the shelter
-    newcomers: int = 4  # one birth in this many is for the shelter; 0 for no shelter
-    sheltered: int = 3  # generations that a wave of newcomers stays apart
+    population: int = 64  # births in each generation, and living creatures
+    newcomers: int = 4  # one birth in this many is a new kind of body; 0 for none
     together: int = 3  # creatures reared at the same time, each in its own process
     blank_life: int = 6_000_000  # decisions
     inherited_life: int = 3_000_000
@@ -63,6 +64,7 @@ class Evolution:
         self.archive, self.settings = archive, settings
         self.pool: ProcessPoolExecutor | None = None
         self.births: list[tuple[float, int]] = []  # when, and how many so far
+        self.movers: set[Path] = set()  # brains of starters that lived in another scenery
 
     def run(self, generations: int, report=print) -> None:
         self.generations = generations
@@ -89,7 +91,7 @@ class Evolution:
             outcomes = self.rear_all([order for order, _ in conceived])
             for number, (order, mutations), outcome in zip(batch, conceived, outcomes, strict=True):
                 self.welcome(number, order, mutations, outcome)
-                self.make_room(number, generation)
+                self.make_room()
             self.tell_progress()
 
     def tell_progress(self) -> None:
@@ -143,7 +145,7 @@ class Evolution:
             order = replace(
                 order,
                 parent=brain,
-                moved=not generation,  # only creatures of other runs teach the first generation
+                moved=brain in self.movers,
                 decisions=settings.inherited_life,
                 # A gait made for other muscles often jams the new body for good.
                 afresh=0 if _muscles(genome) == _muscles(body) else settings.blank_life,
@@ -163,18 +165,17 @@ class Evolution:
             return *changed, starter
         if not generation:
             return founder(name, rng), [], None
-        rivals = self.rivals(number, generation)
-        wave_starts = (generation - 1) % settings.sheltered == 0 or not rivals
-        if not (is_newcomer(number, generation, settings) and wave_starts):
-            parent = choose_parent(rivals, rng)
+        living = self.archive.population()
+        if not is_newcomer(number, generation, settings):
+            parent = choose_parent(living, rng)
             teacher = parent.genome, self.archive.brain_path(parent.id)
             return *mutate(parent.genome, name, rng, generation), teacher
-        # Half of a wave is random. The other half are living bodies, changed beyond recognition.
-        # All start with a blank brain, so that bodies are compared, not what ancestors learned.
+        # Half of the newcomers are random. The others are living bodies, changed beyond
+        # recognition. All start with a blank brain, so that bodies are compared, not what
+        # ancestors learned.
         if number // settings.newcomers % 2:
             return founder(name, rng, generation), [], None
-        model = choose_parent(groups(self.archive.population(), generation, settings)[0], rng)
-        return *overhaul(model.genome, name, rng, generation), None
+        return *overhaul(choose_parent(living, rng).genome, name, rng, generation), None
 
     @cached_property
     def starters(self) -> list[Teacher]:
@@ -186,22 +187,18 @@ class Evolution:
                 raise SystemExit(f"no creature to start from: {place}")
             with Archive(place.parent) as other:
                 (creature,) = other.creatures("id = ?", place.name)
+                if other.get("settings")["ground"] != list(self.settings.ground):
+                    self.movers.add(brain)
             found.append((replace(creature.genome, id=f"c{k}", parent=None, generation=0), brain))
         return found
 
-    def rivals(self, number: int, generation: int) -> list[Creature]:
-        """The living creatures that a newborn competes with."""
-        outside, shelter = groups(self.archive.population(), generation, self.settings)
-        return shelter if is_newcomer(number, generation, self.settings) else outside
-
-    def make_room(self, number: int, generation: int) -> None:
-        """Retire the oldest rivals of a newborn, however good they are: luck fades, and lineages
-        must renew."""
-        room, rivals = self.settings.population, self.rivals(number, generation)
-        if is_newcomer(number, generation, self.settings):
-            room //= self.settings.newcomers
-        crowd = max(0, len(rivals) - room)
-        self.archive.retire([c.number for c in rivals[:crowd]])
+    def make_room(self) -> None:
+        """Retire those that stand the least apart from better ones."""
+        living = self.archive.population()
+        crowd = max(0, len(living) - self.settings.population)
+        apart = standings(living)
+        last = sorted(range(len(living)), key=apart.__getitem__)[:crowd]
+        self.archive.retire([living[k].number for k in last])
 
     def welcome(self, number: int, order: Order, mutations: list[str], outcome: Outcome) -> None:
         """Archive a newborn, and give it a place unless it cheated."""
@@ -219,7 +216,7 @@ class Evolution:
             film(best.genome, self.archive.brain_path(best.id), path, self.settings.ground)
 
     def summary(self, generation: int) -> dict:
-        population, shelter = groups(self.archive.population(), generation, self.settings)
+        population = self.archive.population()
         best = max(population, key=lambda c: c.score)
         born = self.archive.creatures("generation = ?", generation)
         reasons = [c.details["rejected"].split(":")[0] for c in born if "rejected" in c.details]
@@ -232,45 +229,37 @@ class Evolution:
             "blocks": round(statistics.mean(len(c.genome.blocks) for c in population), 1),
             "mass": round(statistics.mean(c.genome.mass for c in population), 1),
             "rejected": dict(Counter(reasons)),
-        } | self.shelter_summary(shelter)
-
-    def shelter_summary(self, shelter: list[Creature]) -> dict:
-        if not shelter:
-            return {}
-        best = max(shelter, key=lambda c: c.score)
-        return {
-            "shelter": {
-                "median": round(statistics.median(c.score for c in shelter), 2),
-                "best": round(best.score, 2),
-                "champion": best.id,
-            }
         }
 
 
 def is_newcomer(number: int, generation: int, settings: Settings) -> bool:
-    """Whether a creature is born in the shelter. Spread over the generation, one in each group."""
+    """Whether a creature is a new kind of body. Spread over the generation, one in each group."""
     share = settings.newcomers
     return bool(generation and share) and number % share == share - 1
 
 
-def groups(
-    living: list[Creature], generation: int, settings: Settings
-) -> tuple[list[Creature], list[Creature]]:
-    """Those out of the shelter, and the wave of newcomers that is still inside."""
-    outside, shelter = [], []
+def standings(living: list[Creature]) -> list[float]:
+    """How far each creature stands from the better ones that live most like it.
+
+    One with a better twin is worth nothing, however good it is, and one that lives like no other
+    is worth a lot, however clumsy: it only has to do better than those that try the same. The best
+    of all has no rival. This is the dominated novelty of Bahlous-Boldi, Faldor and others, 2025,
+    https://arxiv.org/abs/2502.00593.
+    """
+    apart = []
     for creature in living:
-        born = creature.genome.generation
-        inside = is_newcomer(creature.number, born, settings) and (
-            (born - 1) // settings.sheltered == (generation - 1) // settings.sheltered
-        )
-        (shelter if inside else outside).append(creature)
-    return outside, shelter
+        # Between equals, the younger wins: lineages must renew.
+        better = (c for c in living if (c.score, c.number) > (creature.score, creature.number))
+        gaps = sorted(gap(creature.details["way"], c.details["way"]) for c in better)[:ALIKE]
+        apart.append(statistics.mean(gaps) if gaps else math.inf)
+    return apart
 
 
-def choose_parent(rivals: list[Creature], rng: np.random.Generator) -> Creature:
-    """The best of a few creatures drawn at random."""
-    drawn = rng.choice(len(rivals), size=min(TOURNAMENT, len(rivals)), replace=False)
-    return max((rivals[k] for k in drawn), key=lambda c: c.score)
+def choose_parent(living: list[Creature], rng: np.random.Generator) -> Creature:
+    """Any of the half that stands the furthest apart."""
+    apart = standings(living)
+    ranked = sorted(range(len(living)), key=lambda k: -apart[k])
+    return living[ranked[rng.integers((len(living) + 1) // 2)]]
 
 
 def species(genome: Genome) -> frozenset[str]:
@@ -294,7 +283,7 @@ def main() -> None:
     parser.add_argument("--population", type=int, default=Settings.population)
     parser.add_argument(
         "--newcomers", type=int, default=Settings.newcomers,
-        help="one birth in this many is for the shelter; 0 for no shelter",
+        help="one birth in this many is a new kind of body; 0 for none",
     )  # fmt: skip
     parser.add_argument("--together", type=int, default=Settings.together)
     parser.add_argument("--seed", type=int, default=0)

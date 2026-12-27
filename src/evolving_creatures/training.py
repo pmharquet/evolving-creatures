@@ -15,6 +15,7 @@ from .ppo import PPO, ActorCritic, PPOConfig
 from .recording import Recorder
 from .sim import DECISION_TIME
 from .terrain import Terrain
+from .ways import Observer
 
 WORLDS = 4096
 EVALUATION_WORLDS = 256  # each on its own course, the same for all creatures
@@ -140,6 +141,7 @@ class Score:
     broken: int = 0  # runs stopped because the physics broke down
     meals: bool = False  # whether meals are counted, rather than meters
     recorder: Recorder | None = None
+    way: dict[str, float] | None = None  # how the creature lived, see `ways.py`
 
     @property
     def results(self) -> torch.Tensor:
@@ -220,11 +222,12 @@ def evaluate(
     traces = torch.zeros(decisions, env.worlds, device="cuda")
     spent = torch.zeros(env.worlds, device="cuda")
     broken = torch.zeros(env.worlds, dtype=torch.bool, device="cuda")
-    recorder = Recorder(env, decisions) if record else None
+    recorder, observer = Recorder(env, decisions) if record else None, Observer(env)
     for t in range(decisions):
         _, done = env.step(model.act(env.sense()))
         if recorder:
             recorder.capture(t)
+        observer.watch(alive)
         result = torch.where(alive, env.result, result)
         spent += torch.where(alive, env.power * DECISION_TIME, 0.0)
         lengths += alive
@@ -234,7 +237,9 @@ def evaluate(
         if t % WINDOW == WINDOW - 1 and not alive.any():
             traces[t:] = result
             break
-    return Score(traces, lengths, spent, int(broken.sum()), MEADOW in kinds, recorder)
+    return Score(
+        traces, lengths, spent, int(broken.sum()), MEADOW in kinds, recorder, observer.way()
+    )
 
 
 def live(
