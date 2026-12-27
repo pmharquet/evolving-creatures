@@ -46,6 +46,7 @@ must hold its course.
   moved them, not by their single best one.
 - **A lighter energy penalty**, 0.0001 per watt instead of 0.002. The heavier one taught
   creatures to lie still. The 500 J limit already rewards economy.
+  [Phase 4](phase-4.md#paying-for-effort-taught-small-eaters-to-lie-still) removed it altogether.
 
 ## Checks against cheating
 
