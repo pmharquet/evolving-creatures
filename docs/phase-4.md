@@ -304,6 +304,58 @@ The lead of the body with fewer limbs is gone: it is the slowest in water, at 9 
 creatures leave the pond yet, and they do not walk further than before. That is what the next evolution
 starts from.
 
+## A fourth evolution, in the new meadow
+
+It starts from 32 creatures of the third one (`runs/pre-5`). Best births, in meals, by number of limbs:
+
+| Generation | 2 limbs | 3 limbs | 4 limbs | 5 or more | Under 14 kg | Children that beat their parent |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 5.53 | 5.23 | 5.50 | 5.29 | 2.43 | 7 of 32 |
+| 3 | 5.87 | 6.30 | 5.15 | 6.11 | 3.61 | 16 of 64 |
+| 6 | 6.38 | 6.32 | 5.63 | 6.95 | 4.58 | 17 of 64 |
+| 9 | 6.10 | 7.02 | none | 7.15 | 5.11 | 16 of 64 |
+| 12 | 4.42 | **8.09** | 5.60 | 7.27 | 5.36 | 7 of 64 |
+
+Four leaders, on 256 lives each:
+
+![A frugal traveler, a fast one with extra limbs, a hill dweller and a small one](skeletons.jpg)
+
+| Leader | Body | Meals | Found on the plain, hill, pond | Lives | Leave the pond |
+| :--- | :--- | ---: | ---: | ---: | ---: |
+| c790 | 9 blocks, 19 kg | 8.09 | 26%, 37%, 37% | 60 s | 27% |
+| c807 | 14 blocks, 31 kg | 7.27 | 28%, 27%, 45% | 48 s | 1% |
+| c601 | 7 blocks, 28 kg | 6.77 | 36%, 50%, 14% | 48 s | 2% |
+| c737 | 13 blocks, 12 kg | 5.39 | 35%, 35%, 30% | 60 s | 24% |
+
+- **Creatures travel.** c790 covers 18 m in a life and eats as much on land as in lives with the pond.
+  c807 still ends its life in the water, but eats more there than on land: 7.3 meals for 6.6.
+- **Being frugal pays.** c790 is slower than c807 on land, 31 cm/s for 37, but does not run out of energy.
+  Its first ancestor here ate 4.20 times, among the lowest of the 32.
+- **Scores are real.** The leaders keep 95 to 102% of theirs in 256 other meadows, and 89 to 98% with
+  physics five times finer.
+- **Learning is used up.** Neither an energy price that adapts during training (5.78 meals for 5.79) nor
+  a brain averaged over the end of a life (6.07 for 6.01) helped. Only new bodies bring more.
+
+### Two skeletons, whatever the start
+
+These leaders look varied by weight, limbs and habits. Their blocks, which keep their name from parent
+to child, say otherwise: the first three share the same seven, which make 90 to 100% of their volume. Of
+the 64 living creatures, 51 have at least five of these seven, the twenty best included. The 13 others,
+c737 among them, share another skeleton. Every evolution so far ended that way:
+
+| Evolution | Ground | Skeletons at the start | Left at the end |
+| :--- | :--- | ---: | ---: |
+| `runs/petits-blocs` | plane | 64 | 1 |
+| `runs/abri` | plane | 88 | 2 |
+| `runs/pre` | meadow | 16 | 1 |
+| `runs/pre-3` | meadow | 6 | 3 |
+| `runs/pre-4` | meadow | 3 | 2 |
+| `runs/pre-5` | meadow | 2 | 2 |
+
+Mutations add to a skeleton and never make a new one: only the first creatures of a run do. Each run
+started from the best of the one before, and so from fewer of them. Competing with those that live
+alike does not help, since one skeleton can learn several ways of living.
+
 ## Senses
 
 | Sense | What it tells | On screen |
