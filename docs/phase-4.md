@@ -389,10 +389,44 @@ their first life.
 - **Scores are real.** The four best keep 99 to 105% of theirs in 256 other meadows, and 97 to 112% with
   physics five times finer. They leave the pond in 9 to 22% of the lives that enter it.
 - **They walk better than they aim.** c282 covers 15.9 m in a life, nearly as much as c790 and its 18 m,
-  but eats less than half as often. More lives should help more than other bodies.
+  but eats less than half as often ([why](#why-they-do-not-turn-to-food)).
 - **Variety has a price.** Births are shared between eleven skeletons, and the best eats 3.54 times
   after six generations, where `runs/pre-5` starts at 5.53 with creatures that had lived through three
   evolutions.
+
+### Why they do not turn to food
+
+Food is in sight of the leaders 73 to 99% of the time, but they hardly turn to it. Over 256 lives each,
+for the three best after one more generation, and three of `runs/pre-5`:
+
+| Creature | Meals | Meals when food is invisible | Food passed within 1.5 m, and eaten | Turn to food, in 2 s |
+| :--- | ---: | ---: | ---: | ---: |
+| c282 | 3.61 | 1.84 | 37% | 4% of the angle |
+| c437 | 3.19 | 2.96 | 34% | 4% |
+| c442 | 2.50 | 1.65 | 41% | 6% |
+| `pre-5` c790 | 8.07 | 4.68 | 66% | 23% |
+| `pre-5` c807 | 6.91 | 3.78 | 66% | 10% |
+| `pre-5` c737 | 5.28 | 0.20 | 60% | 23% |
+
+Training was the first suspect. Mean meals of c282, c403 and c437, which start at 3.00, with the same body
+and one seed:
+
+| Change | After one life | After two |
+| :--- | ---: | ---: |
+| None | 3.15 | 3.19 |
+| Senses wired to the brain 10 times faster | 3.15 | |
+| Food alone wired 30 times faster | 3.09 | |
+| Credit for a reward reaches 2 s back, not 0.4 s | 3.09 | 3.23 |
+| The critic knows the way to food from the trunk | 3.25 | 3.18 |
+| The creature itself is told the way to the nearest food | 3.49 | 3.72 |
+
+- **More lives are not enough.** Six leaders gain 4% on average in two more lives, from -14 to +18%.
+- **No change to training helps** by more than the error of these scores, so none was kept.
+- **Knowing where food is helps one of three.** c282 goes up to 4.86 meals, c403 to 3.03 and c437 to 3.26,
+  close to what two plain lives give them: these two hardly use it.
+
+So the leaders lack neither lives nor a better way to learn. What is left is their body: a gait that can
+turn, and eyes placed to guide it.
 
 ## Senses
 
