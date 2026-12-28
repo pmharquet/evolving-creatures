@@ -72,7 +72,7 @@ def test_a_creature_is_only_judged_against_better_ones_that_live_like_it():
     assert older == 0 and younger == math.inf
 
 
-def test_a_creature_with_other_limbs_has_its_own_rivals():
+def test_a_creature_with_another_skeleton_has_its_own_rivals():
     crowd = [creature(k, 3.0 - 0.1 * k, 0.01 * k) for k in range(5)]
     odd = replace(crowd[4], number=5, genome=replace(QUADRUPED, id="c5"))
     alike, other = standings([*crowd, odd])[4:]
@@ -109,6 +109,22 @@ def test_several_ways_of_living_last(tmp_path, monkeypatch):
     assert len(living) == 12
     assert min(Counter(lines[c.id] for c in living).values()) >= 2
     assert statistics.mean(c.genome.generation for c in living) > 7  # and each one renews
+
+
+def test_several_skeletons_last_even_when_all_live_alike(tmp_path, monkeypatch):
+    def rear(order):
+        name = order.genome.id
+        lines[name] = lines[order.parent.stem] if order.parent else int(name[1:])
+        score = (1 + lines[name] % 4) * random.Random(name).uniform(0.8, 1.0)
+        return Outcome(score, None, {"way": {"plain": 0.5}})
+
+    lines = {}
+    monkeypatch.setattr(evolution, "rear", rear)
+    monkeypatch.setattr(evolution, "film", lambda *_: None)
+    with Archive(tmp_path) as archive:
+        Evolution(archive, Settings(population=12, newcomers=0, together=1)).run(10)
+        left = {lines[c.id] for c in archive.population()}
+    assert len(left) >= 5  # judged by their way alone, one or two are left
 
 
 def test_newcomers_start_from_a_blank_brain(tmp_path, fast):

@@ -4,9 +4,9 @@ uv run python -m evolving_creatures.evolution runs/hills --ground rough up down
 
 Interrupt it at any time and run the same command again: it resumes where it stopped.
 
-Creatures only compete with those that live like them, see `standings`: a clumsy climber does not
-have to eat as much as those who walk well on the plain. Nothing says how many ways of living there
-should be, nor which ones.
+Creatures only compete with those that live like them on the same skeleton, see `standings`: a
+clumsy climber does not have to eat as much as those who walk well on the plain. Nothing says how
+many ways of living and skeletons there should be, nor which ones.
 """
 
 import argparse
@@ -33,9 +33,9 @@ from .genome import Genome
 from .life import Order, Outcome, film, rear
 from .meadow import MEADOW
 from .mutation import founder, mutate, overhaul
-from .ways import LIMBS, gap, limbs
+from .ways import apart, gap
 
-ALIKE = 3  # better creatures, those that live most like it, that each one is judged against
+ALIKE = 3  # better creatures, those most like it, that each one is judged against
 
 
 @dataclass(frozen=True)
@@ -232,7 +232,7 @@ def is_newcomer(number: int, generation: int, settings: Settings) -> bool:
 
 def standings(living: list[Creature]) -> list[float]:
     """What each creature brings that better ones do not: its score, times how far it stands from
-    the better ones that live most like it.
+    the better ones that are most like it.
 
     One with a better twin is worth nothing, however good it is, and a clumsy one that lives like
     no other is worth something: it only has to do better than those that try the same. The best of
@@ -240,17 +240,20 @@ def standings(living: list[Creature]) -> list[float]:
     others, 2025, https://arxiv.org/abs/2502.00593. Alone, it made parents of creatures that eat
     nothing, since nobody else moved like them.
 
-    Bodies count too, as in Lehman and Stanley, 2011, https://doi.org/10.1145/2001576.2001606. One
-    more limb halves the meals of a good walker, and lives go by before it learns to use it.
+    Bodies count too, as in Lehman and Stanley, 2011, https://doi.org/10.1145/2001576.2001606: an
+    unrelated one is as far as an opposite way of living. Mutations never make a new skeleton, and
+    without this a single one drove out all others, whatever ways of living it had learned.
     """
-    ways = [{**c.details["way"], "limbs": limbs(c.genome) / LIMBS} for c in living]
     worth = []
-    for creature, way in zip(living, ways, strict=True):
+    for creature in living:
         # Between equals, the younger wins: lineages must renew.
         mine = creature.score, creature.number
         gaps = sorted(
-            gap(way, theirs)
-            for other, theirs in zip(living, ways, strict=True)
+            math.hypot(
+                gap(creature.details["way"], other.details["way"]),
+                apart(creature.genome, other.genome),
+            )
+            for other in living
             if (other.score, other.number) > mine
         )[:ALIKE]
         worth.append(max(creature.score, 0) * statistics.mean(gaps) if gaps else math.inf)

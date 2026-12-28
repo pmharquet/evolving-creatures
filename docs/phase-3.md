@@ -68,13 +68,14 @@ time on the GPU:
    of all generations. Training never sees them.
 5. It joins the population, and the creature that brings the least leaves.
 
-**Creatures compete with those that live like them.** Each life is summed up in a few numbers: how it
-moves, how many limbs it has, and in a meadow where it finds its food
-([ways.py](../src/evolving_creatures/ways.py)). Limbs count by their length, so that a stub is no fourth
-leg. A creature is worth its score, times the mean gap to the three creatures that live
-most like it among those that do better. So one with a better twin leaves first, however good it is,
-and a clumsy one can stay as long as nobody does better in its own way. Nothing sets how many ways
-there should be, nor which ones.
+**Creatures compete with those that live like them, on the same skeleton.** Each life is summed up in a
+few numbers: how it moves, and in a meadow where it finds its food
+([ways.py](../src/evolving_creatures/ways.py)). Bodies are compared by the blocks they inherited from the
+same ancestor, which count by their length: two unrelated bodies are as far from each other as two
+opposite ways of living. A creature is worth its score, times the mean gap to the three creatures most
+like it among those that do better. So one with a better twin leaves first, however good it is, and a
+clumsy one can stay as long as nobody does better in its own way or with its own skeleton. Nothing sets
+how many of either there should be, nor which ones.
 
 **One birth in four can be a new kind of body** (`--newcomers`): half are random, half are living
 bodies changed beyond recognition, with two to four large changes among a full-size block added, a
@@ -304,6 +305,11 @@ What this phase takes from published work:
   included, comes from Lehman and Stanley, *Evolving a diversity
   of virtual creatures through novelty search and local competition*, 2011,
   [doi:10.1145/2001576.2001606](https://doi.org/10.1145/2001576.2001606).
+- Telling related bodies apart by the parts they inherited from the same ancestor, so that new kinds
+  compete among themselves first: Stanley and Miikkulainen, *Evolving neural networks through augmenting
+  topologies*, 2002, [doi:10.1162/106365602320169811](https://doi.org/10.1162/106365602320169811). They
+  do it with the genes of brains, sort them into species and share the score within each. Here there
+  are no species, only a distance.
 - Bodies made of blocks whose parts can be repeated: Sims, *Evolving virtual creatures*, 1994,
   [doi:10.1145/192161.192167](https://doi.org/10.1145/192161.192167). There, one description grows
   several parts; here, a copied limb then evolves on its own.

@@ -356,6 +356,11 @@ Mutations add to a skeleton and never make a new one: only the first creatures o
 started from the best of the one before, and so from fewer of them. Competing with those that live
 alike does not help, since one skeleton can learn several ways of living.
 
+So creatures are now judged against those with the same skeleton, instead of the same number of limbs
+([how a generation works](phase-3.md#how-a-generation-works)). Given the births of `runs/pre-3` in the
+same order, this keeps five skeletons out of six where the former rule kept three, and two births of 64
+from the sixteen walkers keep all sixteen instead of twelve.
+
 ## Senses
 
 | Sense | What it tells | On screen |

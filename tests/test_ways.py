@@ -1,12 +1,14 @@
+from dataclasses import replace
+
 import numpy as np
 import pytest
 import torch
 
-from creatures import BRANCHED, QUADRUPED, SIMPLE
+from creatures import BRANCHED, QUADRUPED
 from evolving_creatures.course import make_course
 from evolving_creatures.meadow import EACH, PLACES, make_meadow
-from evolving_creatures.mutation import Mutator
-from evolving_creatures.ways import Observer, gap, limbs
+from evolving_creatures.mutation import Mutator, founder
+from evolving_creatures.ways import Observer, apart, gap
 
 pytestmark = pytest.mark.skipif(not torch.cuda.is_available(), reason="needs an NVIDIA GPU")
 
@@ -16,12 +18,17 @@ def test_the_gap_between_two_ways_is_a_distance():
     assert gap(one, one) == 0 and gap(one, other) == gap(other, one) == pytest.approx(0.5)
 
 
-def test_limbs_count_by_how_long_they_are():
-    assert limbs(SIMPLE) == limbs(BRANCHED) == 1  # blocks in a row, without a fork
-    assert limbs(QUADRUPED) == pytest.approx(4)
+def test_bodies_are_apart_by_the_blocks_they_do_not_share():
+    stranger = founder("c", np.random.default_rng(0))
+    assert apart(QUADRUPED, QUADRUPED) == 0
+    assert apart(QUADRUPED, stranger) == apart(stranger, QUADRUPED) == 1
+    trunk, *legs = QUADRUPED.blocks
+    longer = replace(QUADRUPED, blocks=(replace(trunk, size=(0.9, *trunk.size[1:])), *legs))
+    shared = sum(block.size[0] for block in QUADRUPED.blocks)
+    assert apart(QUADRUPED, longer) == pytest.approx(0.45 / (shared + 0.45))
     for seed in range(10):
         stub = Mutator("c", np.random.default_rng(seed)).add_block(QUADRUPED)
-        assert 3.7 < limbs(stub) < 4.8
+        assert 0 < apart(QUADRUPED, stub) < 0.15
 
 
 @pytest.fixture(params=["plane", "steps", "meadow"])
