@@ -126,11 +126,11 @@ def test_newcomers_start_from_a_blank_brain(tmp_path, fast):
 def test_an_interruption_changes_nothing(tmp_path, fast):
     settings = Settings(population=8, together=1)
     whole, parts = [], []
-    with Archive(tmp_path / "whole") as archive:
+    with Archive(tmp_path / "whole" / "run") as archive:
         Evolution(archive, settings).run(5, whole.append)
         expected = [(c.id, c.genome, c.alive) for c in archive.creatures()]
     for generations in (1, 2, 4, 5):
-        with Archive(tmp_path / "parts") as archive:
+        with Archive(tmp_path / "parts" / "run") as archive:
             Evolution(archive, settings).run(generations, parts.append)
             found = [(c.id, c.genome, c.alive) for c in archive.creatures()]
     assert found == expected
@@ -164,6 +164,10 @@ def test_a_run_can_start_from_creatures_of_other_runs(tmp_path, monkeypatch):
         same = ("blocks", "muscles", "senses", "heading")
         assert all(getattr(starter.genome, part) == getattr(body, part) for part in same)
     assert [bool(c.mutations) for c in born] == [False] * 2 + [True] * 4
+    old = {part.id for body in bodies for part in (*body.blocks, *body.muscles, *body.senses)}
+    for c in born:  # what this run invents is never named like a part of another run
+        parts = (*c.genome.blocks, *c.genome.muscles, *c.genome.senses)
+        assert all(part.id in old or f"-next-{c.id}-" in part.id for part in parts)
     with Archive(tmp_path / "other") as archive, pytest.raises(SystemExit, match="c9"):
         Evolution(archive, replace(settings, starters=(f"{tmp_path}/up/c9",))).run(0)
 

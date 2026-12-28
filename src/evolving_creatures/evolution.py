@@ -122,6 +122,7 @@ class Evolution:
         siblings = self.archive.creatures("generation = ? AND alive", generation)
         rng = np.random.default_rng([settings.seed, number])
         genome, mutations, brain = self.shape(number, generation, rng)
+        genome = replace(genome, id=name)
         order = Order(
             genome=genome,
             brain=self.archive.brain_path(name),
@@ -145,7 +146,9 @@ class Evolution:
         self, number: int, generation: int, rng: np.random.Generator
     ) -> tuple[Genome, list[str], Path | None]:
         """A body, the mutations that led to it, and the brain it inherits."""
-        name, settings = f"c{number}", self.settings
+        # New parts are named after the run too: a creature may come from several runs, and an id
+        # must never mean two things.
+        name, settings = f"{self.archive.folder.name}-c{number}", self.settings
         if not generation and self.starters:
             # Each starter as it is, then its children, as many for each.
             turn, first = divmod(number, len(self.starters))
