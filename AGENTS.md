@@ -58,6 +58,7 @@ How UI text and docs read. Write the English source.
 - Score all generations in the same places, and compare creatures only on scores from there. Why: each generation had its own meadows, and easier ones were taken for progress. (#22)
 - Follow an evolution while it runs: compare each generation with the one before, look for the cause as soon as it stalls, and stop it to fix it. Why: the user found that a run had gone nowhere for hours. (#22)
 - Check that one life of learning gains more than the error of a score before blaming the selection. Why: lives were four times too short in the meadow, so progress came from the depth of lines, not from bodies. (#22)
+- Count the blocks that creatures share before calling a population varied. Why: four leaders of different weight, limbs and habits passed for four species, when three had the same skeleton. (#24)
 - When bodies stop changing, first count how many changes the limits refuse, and how large the accepted ones are. Why: nine new blocks out of ten were refused as too heavy, and the others were stubs of 6 cm, while selection was being blamed. (#23)
 - Give no creature more of anything for being heavier. Why: energy grew with weight, so muscles were kept as batteries, 23 kg out of 27. (#23)
 - Say where creatures eat from all their lives, never from the filmed one. Why: a filmed life is a typical one, so meals on the hill went unseen when they were 28% of all. (#22)
