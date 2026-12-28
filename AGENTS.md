@@ -64,6 +64,7 @@ How UI text and docs read. Write the English source.
 - Give no creature more of anything for being heavier. Why: energy grew with weight, so muscles were kept as batteries, 23 kg out of 27. (#23)
 - Say where creatures eat from all their lives, never from the filmed one. Why: a filmed life is a typical one, so meals on the hill went unseen when they were 28% of all. (#22)
 - Repeat a comparison of two trainings with another seed before concluding. Why: placing food in front first won 3.4 meals to 2.7, then lost 2.6 to 4.0. (#14)
+- Write why creatures fail in the docs only once a test has shown it. Why: poor aim was put down to too few lives, and two more gained only 4%. (#25)
 - Judge a reflex after the first 2 s of its life. Why: the winners otherwise throw themselves forward at birth, then lie down: the quadruped covered 0.8 m in 60 s that way, and 7 m or more this way. (#6)
 - Size muscles by their torque against the weight of the whole body, never by force alone. Why: muscles that hug bones have a lever of 2 cm, and founders could not lift themselves. (#6)
 - Create no tensor and pass no Python list as an index inside `World.step`, `World.sense` or `Recorder.capture`. Why: each copy to the GPU waits for all its work to end, which cost 40% of the time. (#6)
