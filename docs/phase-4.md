@@ -361,6 +361,39 @@ So creatures are now judged against those with the same skeleton, instead of the
 same order, this keeps five skeletons out of six where the former rule kept three, and two births of 64
 from the sixteen walkers keep all sixteen instead of twelve.
 
+## A fifth evolution, from unrelated skeletons
+
+It starts from the best walker of each of the 18 skeletons that had learned to cover 1 m or more on a
+plane (`runs/squelettes`). None had ever eaten. Scores are in meals:
+
+| Generation | Best | Median birth | Skeletons alive | Children that beat their parent |
+| ---: | ---: | ---: | ---: | ---: |
+| 0 | 1.57 | 0.21 | 18 | 12 of 46 |
+| 1 | 1.67 | 0.55 | 14 | 25 of 64 |
+| 2 | 1.69 | 0.80 | 12 | 20 of 64 |
+| 3 | 2.79 | 1.09 | 11 | 32 of 64 |
+| 4 | **3.54** | 1.46 | 11 | 28 of 64 |
+| 5 | 3.52 | 1.41 | 11 | 17 of 64 |
+
+**Eleven skeletons are left, and each still has parents of the next generation.** No two share a block,
+and the most common ones have 13 creatures out of 64. The seven others ate 0.18 times or less after
+their first life.
+
+![The best creature of each of the eleven skeletons, and its meals](unrelated.jpg)
+
+- **The former winner is fifth.** c309 has the skeleton that made 51 of the 64 last creatures of
+  `runs/pre-5`. The first one, c282, comes from a walker that covered 1.55 m, for 14.85 with the best,
+  and that no selection by distance would have kept.
+- **New limbs and senses pay again.** 21 of the 46 children with a copied limb beat their parent, for 16
+  of 98 in `runs/pre-5`, and 24 of the 43 with a new sense.
+- **Scores are real.** The four best keep 99 to 105% of theirs in 256 other meadows, and 97 to 112% with
+  physics five times finer. They leave the pond in 9 to 22% of the lives that enter it.
+- **They walk better than they aim.** c282 covers 15.9 m in a life, nearly as much as c790 and its 18 m,
+  but eats less than half as often. More lives should help more than other bodies.
+- **Variety has a price.** Births are shared between eleven skeletons, and the best eats 3.54 times
+  after six generations, where `runs/pre-5` starts at 5.53 with creatures that had lived through three
+  evolutions.
+
 ## Senses
 
 | Sense | What it tells | On screen |
