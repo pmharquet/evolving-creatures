@@ -135,6 +135,7 @@ It only stops to ask when the request is ambiguous enough to change the outcome,
 - Review comments: fix, then reply in the thread naming the commit that addresses the point. A disagreement is explained in the thread; never resolve the comment yourself.
 - If the scope changes, update the PR title and description.
 - Conflict with `dev`: merge `origin/dev` into the branch (no rebase of an already-pushed branch).
+- When PRs are built on each other, ask the user to merge them in order with "Create a merge commit". Why: "Rebase and merge" copies the commits, and the next PR then conflicts with its own work. (#23)
 - Never merge, approve or close your own PR; the user merges.
 
 ### Issues
