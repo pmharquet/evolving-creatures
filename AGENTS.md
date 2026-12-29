@@ -87,6 +87,8 @@ It only stops to ask when the request is ambiguous enough to change the outcome,
 
 **Branch state before branching off**: `git fetch --prune`, then compare local and remote (`git worktree list`, `git branch -vv`). A local branch that is only behind is fast-forwarded; an unexplained divergence is reported before going further. Always branch from an up-to-date `origin/dev`.
 
+**Worktrees**: put them inside the project, in `.worktrees/` (ignored by git), never beside it, and remove them once their branch is merged. Why: the user took copies beside the project for other projects. (#20)
+
 **Language**: everything published on GitHub (commits, branches, PRs, issues, comments) is written in English.
 
 **Branch protection**: `main` and `dev` are protected by a GitHub ruleset: changes go through a pull request, at least one approval is required, review conversations must be resolved, force-pushes and deletion are blocked. Do not try to work around it.
