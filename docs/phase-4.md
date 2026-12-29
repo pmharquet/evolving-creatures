@@ -368,42 +368,59 @@ plane (`runs/squelettes`). None had ever eaten. Scores are in meals:
 
 | Generation | Best | Median birth | Skeletons alive | Children that beat their parent |
 | ---: | ---: | ---: | ---: | ---: |
-| 0 | 1.57 | 0.21 | 18 | 12 of 46 |
+| 0 | 1.57 | 0.21 | 18 | 11 of 46 |
 | 1 | 1.67 | 0.55 | 14 | 25 of 64 |
-| 2 | 1.69 | 0.80 | 12 | 20 of 64 |
 | 3 | 2.79 | 1.09 | 11 | 32 of 64 |
-| 4 | **3.54** | 1.46 | 11 | 28 of 64 |
 | 5 | 3.52 | 1.41 | 11 | 17 of 64 |
+| 7 | 3.40 | 1.83 | 11 | 24 of 64 |
+| 9 | 4.13 | 2.07 | 11 | 14 of 64 |
+| 11 | 4.75 | 2.29 | 11 | 18 of 64 |
+| 13 | **5.10** | 2.46 | 11 | 15 of 64 |
+| 15 | 4.72 | 2.68 | 11 | 9 of 64 |
 
-**Eleven skeletons are left, and each still has parents of the next generation.** No two share a block,
-and the most common ones have 13 creatures out of 64. The seven others ate 0.18 times or less after
-their first life.
+**Eleven skeletons are left, and ten still have parents of a next generation.** No two share a block, and
+the most common one has 16 creatures out of 64. The seven others ate 0.18 times or less after their first
+life. The eleventh is about to go: it has had no child since generation 7.
 
 ![The best creature of each of the eleven skeletons, and its meals](unrelated.jpg)
 
-- **The former winner is fifth.** c309 has the skeleton that made 51 of the 64 last creatures of
-  `runs/pre-5`. The first one, c282, comes from a walker that covered 1.55 m, for 14.85 with the best,
-  and that no selection by distance would have kept.
-- **New limbs and senses pay again.** 21 of the 46 children with a copied limb beat their parent, for 16
-  of 98 in `runs/pre-5`, and 24 of the 43 with a new sense.
-- **Scores are real.** The four best keep 99 to 105% of theirs in 256 other meadows, and 97 to 112% with
-  physics five times finer. They leave the pond in 9 to 22% of the lives that enter it.
-- **They walk better than they aim.** c282 covers 15.9 m in a life, nearly as much as c790 and its 18 m,
-  but eats less than half as often ([why](#why-they-do-not-turn-to-food)).
-- **Variety has a price.** Births are shared between eleven skeletons, and the best eats 3.54 times
-  after six generations, where `runs/pre-5` starts at 5.53 with creatures that had lived through three
-  evolutions.
+| Leader | Body | First ancestor | Meals | In other meadows | With finer physics |
+| :--- | :--- | ---: | ---: | ---: | ---: |
+| c888 | 8 blocks, 8 kg, 3 eyes | 1.54 | 5.10 | 4.92 | 5.07 |
+| c937 | 14 blocks, 14 kg, 3 eyes | 0.58 | 4.62 | 4.59 | 4.46 |
+| c1004 | 14 blocks, 26 kg, 2 eyes | 1.29 | 3.86 | 3.82 | 3.89 |
+| c974 | 8 blocks, 10 kg, 3 eyes | 0.39 | 3.57 | 3.48 | 3.24 |
+| c1016 | 8 blocks, 10 kg, 1 eye | 0.23 | 3.55 | 3.65 | **2.04** |
+| c940 | 7 blocks, 12 kg, 3 eyes | 0.76 | 3.08 | 3.14 | 2.94 |
 
-### Why they do not turn to food
+- **The start says little about the end.** c888 comes from a walker that covered 1.55 m, for 14.85 with the
+  best, and that no selection by distance would have kept. The skeleton that made 51 of the 64 last
+  creatures of `runs/pre-5` is third, with c1004.
+- **A blind line gained an eye.** The skeleton of c1016 stayed under 1.2 meals for eleven generations. It
+  got an eye in generation 11, and tripled its score in five.
+- **One score is not quite real.** c1016 keeps 57% of its meals with physics five times finer, so it lives
+  off a flaw of the coarse one. The five others keep 91 to 101%, and all six keep 96 to 103% in 256 other
+  meadows.
+- **The pond still holds them.** 17 to 28% of the lives that enter it leave it.
+- **It slows down.** Only 9 of the last 64 children beat their parent. A copied limb did in 21 cases out of
+  42 up to generation 5, and in 15 out of 71 since. A new sense went from 21 of 37 to 29 of 75.
+- **Variety has a price.** Births are shared between eleven skeletons. The best eats 5.10 times, for 8.11 in
+  `runs/pre-5`, whose creatures had lived through three evolutions before.
 
-Food is in sight of the leaders 73 to 99% of the time, but they hardly turn to it. Over 256 lives each,
-for the three best after one more generation, and three of `runs/pre-5`:
+### Learning to turn to food
+
+Halfway, food was in sight of the leaders 73 to 99% of the time, but they hardly turned to it. Over 256
+lives each, with three leaders of `runs/pre-5` to compare:
 
 | Creature | Meals | Meals when food is invisible | Food passed within 1.5 m, and eaten | Turn to food, in 2 s |
 | :--- | ---: | ---: | ---: | ---: |
-| c282 | 3.61 | 1.84 | 37% | 4% of the angle |
-| c437 | 3.19 | 2.96 | 34% | 4% |
-| c442 | 2.50 | 1.65 | 41% | 6% |
+| c282, generation 4 | 3.61 | 1.84 | 37% | 4% of the angle |
+| c437, generation 6 | 3.19 | 2.96 | 34% | 4% |
+| c442, generation 6 | 2.50 | 1.65 | 41% | 6% |
+| **c888**, same skeleton as c282 | 5.03 | **0.09** | 48% | 11% |
+| **c974**, same as c437 | 3.34 | 3.43 | 33% | 7% |
+| **c1004**, same as c442 | 3.83 | 2.03 | 51% | 8% |
+| **c937** | 4.62 | **0.00** | 59% | 12% |
 | `pre-5` c790 | 8.07 | 4.68 | 66% | 23% |
 | `pre-5` c807 | 6.91 | 3.78 | 66% | 10% |
 | `pre-5` c737 | 5.28 | 0.20 | 60% | 23% |
@@ -422,11 +439,22 @@ and one seed:
 
 - **More lives are not enough.** Six leaders gain 4% on average in two more lives, from -14 to +18%.
 - **No change to training helps** by more than the error of these scores, so none was kept.
-- **Knowing where food is helps one of three.** c282 goes up to 4.86 meals, c403 to 3.03 and c437 to 3.26,
-  close to what two plain lives give them: these two hardly use it.
+- **Evolution found it alone, with nothing changed.** Seven births after c282, with one more block and one
+  more eye, c888 lives by its eyes. c974 still does not: it eats as much without seeing food.
 
-So the leaders lack neither lives nor a better way to learn. What is left is their body: a gait that can
-turn, and eyes placed to guide it.
+### Rejected bodies do not catch up
+
+Children with a new block, muscle or limb are worth 83% of their parent after one life since generation 6,
+for 95% when they are only tuned. They could have been judged too early, as Cheney and others found
+([phase 3](phase-3.md#sources)). So 21 children of generations 8 to 14, worth 50 to 100% of their parent and
+left without a child, were given two more lives:
+
+| Children | After one life | After two | After three | As good as their parent in the end |
+| :--- | ---: | ---: | ---: | ---: |
+| 12 with a new part | 81% | 81% | 82% | 2 |
+| 9 only tuned | 85% | 89% | 91% | 1 |
+
+New bodies gain no more than tuned ones, so waiting for them would cost births for nothing.
 
 ## Senses
 
@@ -481,3 +509,6 @@ What this phase takes from published work:
 - Paying progress towards a goal, not only the goal: Ng, Harada and Russell, *Policy invariance
   under reward transformations*, 1999,
   [ICML](https://people.eecs.berkeley.edu/~pabbeel/cs287-fa09/readings/NgHaradaRussell-shaping-ICML1999.pdf).
+- Relearning mostly the first layer when it is what a brain perceives that changes: Lee, Chen, Tajwar and
+  others, *Surgical fine-tuning improves adaptation to distribution shifts*, 2023,
+  [arXiv:2210.11466](https://arxiv.org/abs/2210.11466). Tried here, and not kept.
