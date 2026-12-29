@@ -49,6 +49,12 @@ Mutations change, add or remove one of these, and nothing else. They know nothin
 left or right. Since the [second evolution](#a-second-evolution-new-blocks-start-small), a new block
 starts at 40% of the dimensions founders get, and sizes vary more from parent to child.
 
+**A limb can also be copied whole**, or lost whole: a block, all it carries, and the muscles that move
+them. The copy is a mirror image across one of the three middles of the block that holds both, or grows
+anywhere else on it. It starts at half the size of the first. This allows pairs of limbs without asking
+for any: a copy that does not help is dropped. It came with
+[one body, polished over and over](phase-4.md#one-body-polished-over-and-over).
+
 ## How a generation works
 
 The first generation is 64 random bodies of 2 to 6 blocks. Later ones are 64 children, four at a
@@ -63,8 +69,9 @@ time on the GPU:
 5. It joins the population, and the creature that brings the least leaves.
 
 **Creatures compete with those that live like them.** Each life is summed up in a few numbers: how it
-moves, and in a meadow where it finds its food ([ways.py](../src/evolving_creatures/ways.py)). None
-describes the body. A creature is worth its score, times the mean gap to the three creatures that live
+moves, how many limbs it has, and in a meadow where it finds its food
+([ways.py](../src/evolving_creatures/ways.py)). Limbs count by their length, so that a stub is no fourth
+leg. A creature is worth its score, times the mean gap to the three creatures that live
 most like it among those that do better. So one with a better twin leaves first, however good it is,
 and a clumsy one can stay as long as nobody does better in its own way. Nothing sets how many ways
 there should be, nor which ones.
@@ -293,10 +300,13 @@ What this phase takes from published work:
   Janmohamed, Coiffard, Spector and Cully, *Dominated novelty search: rethinking local competition in
   quality-diversity*, 2025, [arXiv:2502.00593](https://arxiv.org/abs/2502.00593). They only count the
   gap. Here it is multiplied by the score: in a first trial of 128 births, creatures that ate nothing
-  became parents because nobody else moved like them. Judging a creature
-  against its neighbors in the space of behaviors comes from Lehman and Stanley, *Evolving a diversity
+  became parents because nobody else moved like them. Judging a creature against its neighbors, bodies
+  included, comes from Lehman and Stanley, *Evolving a diversity
   of virtual creatures through novelty search and local competition*, 2011,
   [doi:10.1145/2001576.2001606](https://doi.org/10.1145/2001576.2001606).
+- Bodies made of blocks whose parts can be repeated: Sims, *Evolving virtual creatures*, 1994,
+  [doi:10.1145/192161.192167](https://doi.org/10.1145/192161.192167). There, one description grows
+  several parts; here, a copied limb then evolves on its own.
 - Evolution of bodies, with learning during life; in the runs above, also selection by tournaments of
   four, and the oldest that retires: Gupta, Savarese, Ganguli and Fei-Fei, *Embodied intelligence via learning and
   evolution*, 2021, [arXiv:2102.02202](https://arxiv.org/abs/2102.02202). Retiring by age comes from

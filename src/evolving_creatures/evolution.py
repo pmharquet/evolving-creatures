@@ -33,7 +33,7 @@ from .genome import Genome
 from .life import Order, Outcome, film, rear
 from .meadow import MEADOW
 from .mutation import founder, mutate, overhaul
-from .ways import gap
+from .ways import LIMBS, gap, limbs
 
 ALIKE = 3  # better creatures, those that live most like it, that each one is judged against
 
@@ -236,12 +236,20 @@ def standings(living: list[Creature]) -> list[float]:
     all has no rival. How far they stand is the dominated novelty of Bahlous-Boldi, Faldor and
     others, 2025, https://arxiv.org/abs/2502.00593. Alone, it made parents of creatures that eat
     nothing, since nobody else moved like them.
+
+    Bodies count too, as in Lehman and Stanley, 2011, https://doi.org/10.1145/2001576.2001606. One
+    more limb halves the meals of a good walker, and lives go by before it learns to use it.
     """
+    ways = [{**c.details["way"], "limbs": limbs(c.genome) / LIMBS} for c in living]
     worth = []
-    for creature in living:
+    for creature, way in zip(living, ways, strict=True):
         # Between equals, the younger wins: lineages must renew.
-        better = (c for c in living if (c.score, c.number) > (creature.score, creature.number))
-        gaps = sorted(gap(creature.details["way"], c.details["way"]) for c in better)[:ALIKE]
+        mine = creature.score, creature.number
+        gaps = sorted(
+            gap(way, theirs)
+            for other, theirs in zip(living, ways, strict=True)
+            if (other.score, other.number) > mine
+        )[:ALIKE]
         worth.append(max(creature.score, 0) * statistics.mean(gaps) if gaps else math.inf)
     return worth
 

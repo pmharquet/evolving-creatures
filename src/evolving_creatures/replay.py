@@ -9,7 +9,7 @@ from .body import build_model, start_height
 from .brain import Brain
 from .env import EFFORT, RESTING_ACTION, RHYTHMS, TILT
 from .eyes import RANGE, RAYS
-from .genome import Balance, Eye, Genome, Touch
+from .genome import RESERVE, Balance, Eye, Genome, Touch
 from .sim import DECISION_TIME
 
 
@@ -26,7 +26,7 @@ def replay(
     mujoco.mju_euler2Quat(data.qpos[3:7], tilt, "XYZ")
     data.qpos[7:] = rng.uniform(-0.1, 0.1, model.njnt - 1)
     mujoco.mj_forward(model, data)
-    start, energy = data.subtree_com[1, 0], genome.energy
+    start, energy = data.subtree_com[1, 0], RESERVE
     force = np.array([m.force for m in genome.muscles])
     network, outer = brain.model(), np.zeros_like(_outer_senses(genome, model, data))
 
@@ -34,7 +34,7 @@ def replay(
         phase = 2 * np.pi * DECISION_TIME * t * np.array(RHYTHMS)
         inner = data.qpos[7:], data.qvel[6:], data.act, data.actuator_length
         beat = np.sin(phase), np.cos(phase)
-        senses = np.concatenate([*inner, [energy / genome.energy], *beat, outer])
+        senses = np.concatenate([*inner, [energy / RESERVE], *beat, outer])
         action = network.act(torch.tensor(senses, dtype=torch.float32)[None])[0]
         data.ctrl[:] = torch.sigmoid(action + RESTING_ACTION).numpy()
         mujoco.mj_step(model, data, round(DECISION_TIME / step))

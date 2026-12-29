@@ -28,12 +28,11 @@ def test_json_round_trip(genome):
     assert Genome.from_json(genome.to_json()) == genome
 
 
-def test_weight_and_energy_come_from_size_and_strength():
+def test_weight_comes_from_size_and_strength():
     bare = chain(2)
     strong = chain(2, muscles=(Muscle("m", "b1", 0.5, 0.5, 0, 1000.0),))
     assert bare.mass == pytest.approx(2 * 200 * 0.2 * 0.1 * 0.1)
     assert strong.mass - bare.mass == pytest.approx(0.5)
-    assert strong.energy - bare.energy == pytest.approx(250)
     # Both bones carry half of the muscle that joins them.
     assert [strong.weight(b) for b in strong.blocks] == pytest.approx([0.65, 0.65])
 
@@ -48,7 +47,7 @@ def test_every_part_costs_power():
     [
         (dict(blocks=chain(MAX_BLOCKS).blocks + (Block("x", (0.1,) * 3, "b0", Joint(
             (0, 1, 0), (0, 1, 0), (0, 0, 1))),)), "wrong number"),
-        (dict(blocks=(Block("b0", (1.0, 0.4, 0.4)),)), "too heavy"),
+        (dict(blocks=(Block("b0", (2.0, 0.4, 0.4)),)), "too heavy"),
         (dict(blocks=(Block("b0", (0.0, 0.1, 0.1)),)), "no volume"),
         (dict(blocks=chain(2).blocks[::-1]), "root"),
         (dict(blocks=(chain(1).blocks[0], Block("b", (0.1,) * 3, "b0", Joint(

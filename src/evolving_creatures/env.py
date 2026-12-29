@@ -14,7 +14,7 @@ from .brain import Wiring
 from .contacts import CONTACTS, ReliefContacts
 from .course import BLOCK, CELL
 from .eyes import RANGE, RAYS
-from .genome import Balance, Eye, Genome, Touch
+from .genome import RESERVE, Balance, Eye, Genome, Touch
 from .sim import DECISION_TIME, BatchSim, rotate
 from .terrain import Terrain
 
@@ -73,7 +73,7 @@ class World:
             add_contacts,
         )
         self.actions = self.model.nu
-        self.capacity, self.fixed_power = genome.energy, genome.power
+        self.capacity, self.fixed_power = RESERVE, genome.power
         self.force = torch.tensor([m.force for m in genome.muscles], device="cuda")
         self.height, self.heading = start_height(genome), math.radians(genome.heading)
         self.center, self.reach = _extent(self.model, genome)

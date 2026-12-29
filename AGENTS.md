@@ -57,6 +57,8 @@ How UI text and docs read. Write the English source.
 - Score all generations in the same places, and compare creatures only on scores from there. Why: each generation had its own meadows, and easier ones were taken for progress. (#22)
 - Follow an evolution while it runs: compare each generation with the one before, look for the cause as soon as it stalls, and stop it to fix it. Why: the user found that a run had gone nowhere for hours. (#22)
 - Check that one life of learning gains more than the error of a score before blaming the selection. Why: lives were four times too short in the meadow, so progress came from the depth of lines, not from bodies. (#22)
+- When bodies stop changing, first count how many changes the limits refuse, and how large the accepted ones are. Why: nine new blocks out of ten were refused as too heavy, and the others were stubs of 6 cm, while selection was being blamed. (#23)
+- Give no creature more of anything for being heavier. Why: energy grew with weight, so muscles were kept as batteries, 23 kg out of 27. (#23)
 - Say where creatures eat from all their lives, never from the filmed one. Why: a filmed life is a typical one, so meals on the hill went unseen when they were 28% of all. (#22)
 - Repeat a comparison of two trainings with another seed before concluding. Why: placing food in front first won 3.4 meals to 2.7, then lost 2.6 to 4.0. (#14)
 - Judge a reflex after the first 2 s of its life. Why: the winners otherwise throw themselves forward at birth, then lie down: the quadruped covered 0.8 m in 60 s that way, and 7 m or more this way. (#6)
