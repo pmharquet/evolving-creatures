@@ -77,6 +77,37 @@ to 32% of the meals with the very same body, because of
 It does better in 31 of the 32 lives. But 8 lives only bring about half a meal, and the best brain
 still ends lower than it started.
 
+### Starting from walkers
+
+Random bodies hardly move, so nearly all of them would score 0 in the meadow, and nothing would tell
+them apart. An evolution can start from creatures of other runs instead, with their brains: each as
+it is, then its children, as many for each.
+
+The three runs of [phase 3](phase-3.md) hold 88 families. Only 6 have a walker that covers 3 m, and
+18 one that covers 1 m. The best walker of each of the first 26 was put in the meadow as it is, for
+256 lives. These 16 find food in at least 3 lives out of 100:
+
+![The sixteen walkers in a meadow](walkers.jpg)
+
+Meters in the corridor, then meals in the meadow with the brain of the corridor. How far they walk
+hardly tells how much they eat.
+
+**Senses in a new scenery.** An eye that only saw flat ground does not know hills: in the meadow,
+one of c574's rays was out of its usual range 98% of the time. Mean meals over 256 lives, for two
+trainings. Those of c65 vary most: it seldom finds food, but then a lot at once.
+
+| Creature | On arrival | Lives in the meadow | Senses keep their habits | Senses learn new ones |
+| :--- | ---: | ---: | ---: | ---: |
+| c574 | 0.2 | 5 | 0.1 and 0.2 | **0.4 and 0.4** |
+| c577 | 0.6 | 5 | 0.7 and 0.7 | **0.8 and 1.0** |
+| c218 | 0.2 | 5 | 0.2 and 0.2 | **0.3 and 0.3** |
+| c89 | 0.6 | 3 | 0.7 and 0.7 | **0.8 and 1.1** |
+| c65 | 1.2 | 3 | **0.4 and 0.8** | 0.3 and 0.2 |
+
+Learning new habits is better for most, but c65 loses its gait at once. It has no eye and no
+balance, so little changes for it. The first generation therefore lives both ways, and keeps the
+better. Letting only eyes and balance learn new habits was tried: c577 stopped eating altogether.
+
 ### Looking further ahead
 
 Mean number of meals over 256 lives, one number for each training:
@@ -125,7 +156,13 @@ sink into the block.
 ```sh
 uv run python -m evolving_creatures.evolution runs/hills --ground rough up down
 uv run python -m evolving_creatures.evolution runs/lakes --ground pool
-uv run python -m evolving_creatures.evolution runs/meadow --ground meadow
+```
+
+In the meadow, start from walkers of other runs, given by folder and name:
+
+```sh
+uv run python -m evolving_creatures.evolution runs/meadow --ground meadow \
+  --from runs/plain/c12 runs/hills/c34
 ```
 
 ## Sources

@@ -238,14 +238,16 @@ def live(
     config: PPOConfig | None = None,
     report=None,
     kinds: tuple[str, ...] = (),
+    moved: bool = False,
 ) -> Brain:
-    """Train for one life, from the parent's brain or from a blank one."""
+    """Train for one life, from the parent's brain or from a blank one. Say if the parent `moved`
+    here from another scenery."""
     torch.manual_seed(seed)
     starts = 1 if MEADOW in kinds else START_BLOCKS
     env = world_of(genome, WORLDS, seed, kinds, start_blocks=starts, patient=False)
     config = config or (PPOConfig(gamma=FARSIGHTED) if MEADOW in kinds else PPOConfig())
     if parent:
-        model = inherit(parent, env.wiring)
+        model = inherit(parent, env.wiring, moved)
     else:
         model = blank(env.wiring, config.initial_std).cuda()
         decisions -= find_reflex(env, model)

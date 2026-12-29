@@ -9,6 +9,7 @@ from .ppo import ActorCritic
 
 NEW_MUSCLE = -2.0  # output of a muscle never used before: about 5% activation
 OPEN_MIND = 0.3  # least exploration a child starts with, however settled its parent was
+OLD_HABITS = 100_000  # decisions; how much what senses said in another scenery still counts
 
 
 @dataclass(frozen=True)
@@ -52,13 +53,14 @@ def blank(wiring: Wiring, initial_std: float = 0.6) -> ActorCritic:
 
 
 @torch.no_grad()
-def inherit(parent: Brain, wiring: Wiring) -> ActorCritic:
+def inherit(parent: Brain, wiring: Wiring, moved: bool = False) -> ActorCritic:
     """A child's network that behaves like its parent's in the first instant.
 
     Weights follow the ids of senses and muscles. New senses have no effect yet, new muscles
     stay almost relaxed, and whatever a lost part fed is dropped. What a sense usually says is
     settled by the first creature that had it: children learn from thousands of births at once,
     whose jolts would otherwise change how they read every sense, and with it all they do.
+    A creature that `moved` to another scenery can learn it again there.
     """
     child, source, old = blank(wiring), parent.model(), parent.wiring
     senses = _matches(wiring.senses, old.senses)
@@ -80,7 +82,7 @@ def inherit(parent: Brain, wiring: Wiring) -> ActorCritic:
     ):
         for name in ("mean", "var"):
             getattr(mine, name)[columns[0]] = getattr(theirs, name)[columns[1]]
-        mine.count[columns[0]] = torch.inf
+        mine.count[columns[0]] = OLD_HABITS if moved else torch.inf
 
     created = torch.ones(len(wiring.outputs), dtype=torch.bool)
     created[outputs[0]] = False

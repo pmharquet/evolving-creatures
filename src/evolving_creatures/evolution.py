@@ -18,6 +18,7 @@ from collections.abc import Iterable
 from concurrent.futures import ProcessPoolExecutor
 from contextlib import suppress
 from dataclasses import asdict, dataclass, replace
+from functools import cached_property
 from itertools import batched
 from multiprocessing import get_context
 from pathlib import Path
@@ -34,6 +35,8 @@ from .mutation import founder, mutate, overhaul
 
 TOURNAMENT = 4
 
+Teacher = tuple[Genome, Path]  # the creature that hands down its brain, and where this brain is
+
 
 @dataclass(frozen=True)
 class Settings:
@@ -46,12 +49,13 @@ class Settings:
     inherited_life: int = 3_000_000
     inherit: bool = True
     ground: tuple[str, ...] = ()  # kinds of blocks of the courses, or meadow; none for a plane
+    starters: tuple[str, ...] = ()  # creatures of other runs to start from; none for random bodies
 
 
 class Evolution:
     def __init__(self, archive: Archive, settings: Settings):
         chosen = json.loads(json.dumps(asdict(settings)))  # as the archive gives it back
-        saved = archive.get("settings", chosen)
+        saved = {"starters": []} | archive.get("settings", chosen)
         # The number of children reared together depends on the machine, not on the experiment.
         if saved | {"together": settings.together} != chosen:
             raise SystemExit(f"{archive.folder} was started with other settings: {saved}")
@@ -118,7 +122,7 @@ class Evolution:
         settings, name = self.settings, f"c{number}"
         siblings = self.archive.creatures("generation = ? AND alive", generation)
         rng = np.random.default_rng([settings.seed, number])
-        genome, mutations, parent = self.shape(number, generation, rng)
+        genome, mutations, teacher = self.shape(number, generation, rng)
         order = Order(
             genome=genome,
             brain=self.archive.brain_path(name),
@@ -135,34 +139,56 @@ class Evolution:
                 default=float("-inf"),
             ),
         )
-        if parent and settings.inherit:
+        if teacher and settings.inherit:
+            body, brain = teacher
             order = replace(
                 order,
-                parent=self.archive.brain_path(parent.id),
+                parent=brain,
+                moved=not generation,  # only creatures of other runs teach the first generation
                 decisions=settings.inherited_life,
                 # A gait made for other muscles often jams the new body for good.
-                afresh=0 if _muscles(genome) == _muscles(parent.genome) else settings.blank_life,
+                afresh=0 if _muscles(genome) == _muscles(body) else settings.blank_life,
             )
         return order, mutations
 
     def shape(
         self, number: int, generation: int, rng: np.random.Generator
-    ) -> tuple[Genome, list[str], Creature | None]:
-        """A body, the mutations that led to it, and the creature that hands down its brain."""
+    ) -> tuple[Genome, list[str], Teacher | None]:
+        """A body, the mutations that led to it, and who hands down its brain."""
         name, settings = f"c{number}", self.settings
+        if not generation and self.starters:
+            # Each starter as it is, then its children, as many for each.
+            turn, first = divmod(number, len(self.starters))
+            starter = self.starters[first]
+            changed = mutate(starter[0], name, rng, generation) if turn else (starter[0], [])
+            return *changed, starter
         if not generation:
             return founder(name, rng), [], None
         rivals = self.rivals(number, generation)
         wave_starts = (generation - 1) % settings.sheltered == 0 or not rivals
         if not (is_newcomer(number, generation, settings) and wave_starts):
             parent = choose_parent(rivals, rng)
-            return *mutate(parent.genome, name, rng, generation), parent
+            teacher = parent.genome, self.archive.brain_path(parent.id)
+            return *mutate(parent.genome, name, rng, generation), teacher
         # Half of a wave is random. The other half are living bodies, changed beyond recognition.
         # All start with a blank brain, so that bodies are compared, not what ancestors learned.
         if number // settings.newcomers % 2:
             return founder(name, rng, generation), [], None
         model = choose_parent(groups(self.archive.population(), generation, settings)[0], rng)
         return *overhaul(model.genome, name, rng, generation), None
+
+    @cached_property
+    def starters(self) -> list[Teacher]:
+        """Creatures of other runs, as the first ones of this run."""
+        found = []
+        for k, place in enumerate(map(Path, self.settings.starters)):
+            brain = place.parent / "brains" / f"{place.name}.pt"
+            if not brain.exists():
+                raise SystemExit(f"no creature to start from: {place}")
+            with Archive(place.parent) as other:
+                (creature,) = other.creatures("id = ?", place.name)
+            found.append((replace(creature.genome, id=f"c{k}", parent=None, generation=0), brain))
+        return found
 
     def rivals(self, number: int, generation: int) -> list[Creature]:
         """The living creatures that a newborn competes with."""
@@ -281,9 +307,15 @@ def main() -> None:
         help=f"what the courses are made of ({', '.join(KINDS)}), endless for a flat plane, or "
         "meadow for a place to find food in",
     )  # fmt: skip
+    parser.add_argument(
+        "--from", nargs="+", default=[], metavar="RUN/ID", dest="starters",
+        help="start from these creatures of other runs, with their brains, not from random bodies",
+    )  # fmt: skip
     args = parser.parse_args()
     if MEADOW in args.ground and len(args.ground) > 1:
         parser.error("a meadow cannot be mixed with other kinds of ground")
+    if len(args.starters) > args.population:
+        parser.error("more creatures to start from than births in a generation")
     _quiet()
     settings = Settings(
         seed=args.seed,
@@ -292,6 +324,7 @@ def main() -> None:
         together=args.together,
         inherit=not args.blank,
         ground=tuple(kind for kind in args.ground if kind != "endless"),
+        starters=tuple(Path(place).as_posix() for place in args.starters),
     )
     with Archive(args.folder) as archive:
         Evolution(archive, settings).run(args.generations, lambda line: print(line, flush=True))
