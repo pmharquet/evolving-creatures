@@ -72,7 +72,7 @@ def test_a_creature_is_only_judged_against_better_ones_that_live_like_it():
     assert older == 0 and younger == math.inf
 
 
-def test_a_creature_with_other_limbs_has_its_own_rivals():
+def test_a_creature_with_another_skeleton_has_its_own_rivals():
     crowd = [creature(k, 3.0 - 0.1 * k, 0.01 * k) for k in range(5)]
     odd = replace(crowd[4], number=5, genome=replace(QUADRUPED, id="c5"))
     alike, other = standings([*crowd, odd])[4:]
@@ -111,6 +111,22 @@ def test_several_ways_of_living_last(tmp_path, monkeypatch):
     assert statistics.mean(c.genome.generation for c in living) > 7  # and each one renews
 
 
+def test_several_skeletons_last_even_when_all_live_alike(tmp_path, monkeypatch):
+    def rear(order):
+        name = order.genome.id
+        lines[name] = lines[order.parent.stem] if order.parent else int(name[1:])
+        score = (1 + lines[name] % 4) * random.Random(name).uniform(0.8, 1.0)
+        return Outcome(score, None, {"way": {"plain": 0.5}})
+
+    lines = {}
+    monkeypatch.setattr(evolution, "rear", rear)
+    monkeypatch.setattr(evolution, "film", lambda *_: None)
+    with Archive(tmp_path) as archive:
+        Evolution(archive, Settings(population=12, newcomers=0, together=1)).run(10)
+        left = {lines[c.id] for c in archive.population()}
+    assert len(left) >= 5  # judged by their way alone, one or two are left
+
+
 def test_newcomers_start_from_a_blank_brain(tmp_path, fast):
     settings = Settings(population=16, together=1)
     with Archive(tmp_path) as archive:
@@ -126,11 +142,11 @@ def test_newcomers_start_from_a_blank_brain(tmp_path, fast):
 def test_an_interruption_changes_nothing(tmp_path, fast):
     settings = Settings(population=8, together=1)
     whole, parts = [], []
-    with Archive(tmp_path / "whole") as archive:
+    with Archive(tmp_path / "whole" / "run") as archive:
         Evolution(archive, settings).run(5, whole.append)
         expected = [(c.id, c.genome, c.alive) for c in archive.creatures()]
     for generations in (1, 2, 4, 5):
-        with Archive(tmp_path / "parts") as archive:
+        with Archive(tmp_path / "parts" / "run") as archive:
             Evolution(archive, settings).run(generations, parts.append)
             found = [(c.id, c.genome, c.alive) for c in archive.creatures()]
     assert found == expected
@@ -164,6 +180,10 @@ def test_a_run_can_start_from_creatures_of_other_runs(tmp_path, monkeypatch):
         same = ("blocks", "muscles", "senses", "heading")
         assert all(getattr(starter.genome, part) == getattr(body, part) for part in same)
     assert [bool(c.mutations) for c in born] == [False] * 2 + [True] * 4
+    old = {part.id for body in bodies for part in (*body.blocks, *body.muscles, *body.senses)}
+    for c in born:  # what this run invents is never named like a part of another run
+        parts = (*c.genome.blocks, *c.genome.muscles, *c.genome.senses)
+        assert all(part.id in old or f"-next-{c.id}-" in part.id for part in parts)
     with Archive(tmp_path / "other") as archive, pytest.raises(SystemExit, match="c9"):
         Evolution(archive, replace(settings, starters=(f"{tmp_path}/up/c9",))).run(0)
 

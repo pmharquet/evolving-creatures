@@ -1,4 +1,4 @@
-"""How a creature lives: how it moves, where it finds its food, and on how many limbs.
+"""How a creature lives, how it moves and where it finds its food, and which bodies are related.
 
 Evolution uses this to tell who resembles whom, see `evolution.standings`. Nothing here says that
 one way is better than another.
@@ -14,7 +14,6 @@ from .meadow import EACH, PLACES
 from .sim import DECISION_TIME, rotate
 
 TOUCHING = 0.01  # m between a block and the ground
-LIMBS = 3.0  # more or fewer that make as much difference as opposite ways of moving
 QUICK = 5.0  # times per second that a block lands or lifts off, counted as 1
 FEW = (
     24  # meals on the plain added to each creature's: one that finds nothing lives where it is born
@@ -26,28 +25,16 @@ def gap(one: dict[str, float], other: dict[str, float]) -> float:
     return math.dist([one[name] for name in other], other.values())
 
 
-def limbs(genome: Genome) -> float:
-    """How many limbs a body has, as if all were as long as each other.
+def apart(one: Genome, other: Genome) -> float:
+    """How little two bodies have in common: 0 for twins, 1 when none of their blocks are related.
 
-    A limb runs from a free end to the first block where the body forks. One much shorter than the
-    others hardly counts, so a stub is no fourth leg: this is (sum of lengths)^2 / sum of squares.
+    Blocks keep their id from parent to child, which tells them apart like the numbered genes of
+    Stanley and Miikkulainen, 2002, https://doi.org/10.1162/106365602320169811. Each block counts
+    by its length, so that a stub does not make another skeleton.
     """
-    length = {block.id: block.size[0] for block in genome.blocks}
-    beside: dict[str, set[str]] = {name: set() for name in length}
-    for block in genome.blocks[1:]:
-        beside[block.id].add(block.parent)
-        beside[block.parent].add(block.id)
-    reach = []
-    for end in (name for name, others in beside.items() if len(others) == 1):
-        long, last, here = 0.0, None, end
-        while len(beside[here]) < 3:
-            long += length[here]
-            ahead = beside[here] - {last}
-            if not ahead:
-                return 1.0  # no fork from one end to the other
-            last, here = here, ahead.pop()
-        reach.append(long)
-    return sum(reach) ** 2 / sum(x * x for x in reach) if reach else 1.0
+    here, there = ({block.id: block.size[0] for block in body.blocks} for body in (one, other))
+    lengths = [(here.get(name, 0.0), there.get(name, 0.0)) for name in here.keys() | there.keys()]
+    return 1 - sum(map(min, lengths)) / sum(map(max, lengths))
 
 
 class Observer:

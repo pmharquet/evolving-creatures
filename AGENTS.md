@@ -59,10 +59,12 @@ How UI text and docs read. Write the English source.
 - Follow an evolution while it runs: compare each generation with the one before, look for the cause as soon as it stalls, and stop it to fix it. Why: the user found that a run had gone nowhere for hours. (#22)
 - Check that one life of learning gains more than the error of a score before blaming the selection. Why: lives were four times too short in the meadow, so progress came from the depth of lines, not from bodies. (#22)
 - Count the blocks that creatures share before calling a population varied. Why: four leaders of different weight, limbs and habits passed for four species, when three had the same skeleton. (#24)
+- Start an evolution from unrelated skeletons, not from the winners of the last one. Why: mutations never make a new skeleton, and evolutions chained that way went from 16 to 2. (#25)
 - When bodies stop changing, first count how many changes the limits refuse, and how large the accepted ones are. Why: nine new blocks out of ten were refused as too heavy, and the others were stubs of 6 cm, while selection was being blamed. (#23)
 - Give no creature more of anything for being heavier. Why: energy grew with weight, so muscles were kept as batteries, 23 kg out of 27. (#23)
 - Say where creatures eat from all their lives, never from the filmed one. Why: a filmed life is a typical one, so meals on the hill went unseen when they were 28% of all. (#22)
 - Repeat a comparison of two trainings with another seed before concluding. Why: placing food in front first won 3.4 meals to 2.7, then lost 2.6 to 4.0. (#14)
+- Write why creatures fail in the docs only once a test has shown it. Why: poor aim was put down to too few lives, and two more gained only 4%. (#25)
 - Judge a reflex after the first 2 s of its life. Why: the winners otherwise throw themselves forward at birth, then lie down: the quadruped covered 0.8 m in 60 s that way, and 7 m or more this way. (#6)
 - Size muscles by their torque against the weight of the whole body, never by force alone. Why: muscles that hug bones have a lever of 2 cm, and founders could not lift themselves. (#6)
 - Create no tensor and pass no Python list as an index inside `World.step`, `World.sense` or `Recorder.capture`. Why: each copy to the GPU waits for all its work to end, which cost 40% of the time. (#6)
@@ -133,6 +135,7 @@ It only stops to ask when the request is ambiguous enough to change the outcome,
 - Review comments: fix, then reply in the thread naming the commit that addresses the point. A disagreement is explained in the thread; never resolve the comment yourself.
 - If the scope changes, update the PR title and description.
 - Conflict with `dev`: merge `origin/dev` into the branch (no rebase of an already-pushed branch).
+- When PRs are built on each other, ask the user to merge them in order with "Create a merge commit". Why: "Rebase and merge" copies the commits, and the next PR then conflicts with its own work. (#23)
 - Never merge, approve or close your own PR; the user merges.
 
 ### Issues
